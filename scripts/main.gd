@@ -863,6 +863,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.echo:
 		return
+	# Pressing any key other than Enter dismisses the end-turn confirmation,
+	# so a later Enter starts the confirmation prompt (and lockout) again.
+	if state == State.COMBAT and _end_confirm_timer >= 0.0 and not is_enter(k):
+		_end_confirm_timer = -1.0
 	if k.keycode == KEY_ESCAPE:
 		get_tree().quit()
 		return

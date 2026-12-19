@@ -1,0 +1,245 @@
+class_name Figure
+extends Node2D
+## A tiny pixel soldier. All movement is resolved manually against the
+## Forts grid — no rigid bodies, no physics engine, pure pixel collisions.
+##
+## `pos` is the FEET position in screen coordinates (the node's `position`
+## is synced from it every frame). Walking sets the facing direction, so a
+## soldier can aim, shoot and swing the pickaxe either way.
+
+const BODY_HALF_W := 5.0
+const BODY_H := 24.0
+const JUMP_SPEED := 380.0   # px/s launch speed — jumps ~48 px ≈ 6 cells high
+const JETPACK_FUEL_TIME := 4.0   # seconds of continuous jetpack thrust per turn
+const JETPACK_SPEED := 300.0     # px/s upward thrust while the jetpack is firing
+const PICK_REACH := 26.0    # px the pickaxe reaches from the soldier's chest
+const PICK_CONE_COS := 0.42 # target must lie within ~65° of the aim direction
+const PICK_COST := 10.0     # move-budget spent per pickaxe swing
+
+var player := 1
+var facing := 1        # +1 right, -1 left
+var pos := Vector2()
+var vy := 0.0
+var aim := 45.0         # elevation in degrees, -85..85 (negative aims downward)
+var power := 70.0       # 10..100, drives the cannonball launch speed
+var weapon := 0         # 0 = rocket, 1 = cannon, 2 = pickaxe, 3 = toy gun
+var moves_left := 0.0   # walking budget for the current turn (px)
+var has_fired := false  # already used the weapon this turn?
+var active := false
+var grounded := true    # feet on solid matter?
+var just_jumped := false
+var just_landed := false
+var jet_fuel := JETPACK_FUEL_TIME   # remaining jetpack fuel in seconds
+var jet_active := false             # is the jetpack thrusting this frame?
+var hurt_timer := 0.0               # brief post-hit flash timer
+
+
+static func screen_w() -> float:
+	return Forts.GW * Forts.CELL
+
+
+static func screen_h() -> float:
+	return Forts.GH * Forts.CELL
+
+
+func center() -> Vector2:
+	return pos + Vector2(0.0, -BODY_H * 0.5)
+
+
+func aim_dir() -> Vector2:
+	var r := deg_to_rad(aim)
+	return Vector2(cos(r) * facing, -sin(r))
+
+
+func muzzle() -> Vector2:
+	return pos + Vector2(0.0, -16.0) + aim_dir() * 14.0
+
+
+func hit_test(p: Vector2) -> bool:
+	return absf(p.x - pos.x) <= 8.0 and p.y >= pos.y - BODY_H - 2.0 and p.y <= pos.y + 3.0
+
+
+## Can the soldier's body carry solid matter at this point? (support height
+## matches the visible head-top, so resting pixels hover right on the hair)
+func supports(p: Vector2) -> bool:
+	return absf(p.x - pos.x) <= 8.0 and p.y >= pos.y - 28.0 and p.y <= pos.y + 2.0
+
+
+## Is the soldier's body free of solids if its feet were at (cx, cy)?
+func body_free(f: Forts, cx: float, cy: float) -> bool:
+	if cx < BODY_HALF_W or cx > screen_w() - BODY_HALF_W:
+		return false
+	for sx in [-4.0, 0.0, 4.0]:
+		for sy in [1.0, 6.0, 12.0, 18.0, 23.0]:
+			if f.is_solid_at(cx + sx, cy - sy):
+				return false
+	return true
+
+
+## Turn to face `dir` (+1/-1) without moving or spending move budget.
+## Returns true when the facing direction actually changed.
+func turn(dir: float) -> bool:
+	if dir == 0.0:
+		return false
+	var nd := 1 if dir > 0.0 else -1
+	if nd == facing:
+		return false
+	facing = nd
+	return true
+
+
+## Walk `dist` pixels in `dir` (+1/-1); single-cell ledges are climbed
+## automatically — but only while standing on solid ground, so cliffs and
+## walls must be jumped over. Returns the distance actually walked.
+func walk(dir: float, dist: float, f: Forts) -> float:
+	if dir != 0.0:
+		facing = 1 if dir > 0.0 else -1
+	var remaining := dist
+	while remaining > 0.0:
+		var s := minf(2.0, remaining)
+		var cx := clampf(pos.x + dir * s, BODY_HALF_W, screen_w() - BODY_HALF_W)
+		if body_free(f, cx, pos.y):
+			pos.x = cx
+			remaining -= s
+		elif grounded:
+			var climbed := false
+			for lift in [4.0, 8.0]:
+				if body_free(f, cx, pos.y - lift):
+					pos.y -= lift
+					pos.x = cx
+					remaining -= s
+					climbed = true
+					break
+			if not climbed:
+				break
+		else:
+			break
+	return dist - remaining
+
+
+## Hold-to-fly jetpack. It only fires while `held` and fuel remains, draining
+## JETPACK_FUEL_TIME over the course of four seconds of continuous use.
+func use_jetpack(held: bool, dt: float) -> bool:
+	if not held or jet_fuel <= 0.0:
+		jet_active = false
+		return false
+	jet_active = true
+	jet_fuel = maxf(0.0, jet_fuel - dt)
+	vy = -JETPACK_SPEED
+	grounded = false
+	return true
+
+
+## Jump straight up (≈6 cells). Only possible while standing on matter —
+## this is how a soldier leaves its own fortification.
+func try_jump(f: Forts) -> bool:
+	if not grounded:
+		return false
+	if not (f.is_solid_at(pos.x - 4.0, pos.y + 0.2) or f.is_solid_at(pos.x, pos.y + 0.2) or f.is_solid_at(pos.x + 4.0, pos.y + 0.2)):
+		return false
+	vy = -JUMP_SPEED
+	grounded = false
+	just_jumped = true
+	return true
+
+
+## The fortification cell the pickaxe would break right now: the solid cell
+## (any owner) within PICK_REACH of the chest that best matches the aim
+## direction. Returns (-1, -1) when the swing would hit nothing.
+@warning_ignore("integer_division")
+func pick_cell(f: Forts) -> Vector2i:
+	var origin := Vector2(pos.x, pos.y - 12.0)
+	var d := aim_dir()
+	var best := Vector2i(-1, -1)
+	var best_dot := PICK_CONE_COS
+	var best_dist := 1.0e9
+	var y0 := maxi(0, int((origin.y - PICK_REACH) / Forts.CELL))
+	var y1 := mini(Forts.GH - 1, int((origin.y + PICK_REACH) / Forts.CELL))
+	var x0 := maxi(0, int((origin.x - PICK_REACH) / Forts.CELL))
+	var x1 := mini(Forts.GW - 1, int((origin.x + PICK_REACH) / Forts.CELL))
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			if not f.is_cell_solid(x, y) or f.is_rock_cell(x, y) or f.is_barrel_cell(x, y):
+				continue
+			var cc := Vector2((x + 0.5) * Forts.CELL, (y + 0.5) * Forts.CELL)
+			var to := cc - origin
+			var dist := to.length()
+			if dist > PICK_REACH:
+				continue
+			var dot := 1.0 if dist < 0.5 else to.dot(d) / dist
+			if dot < PICK_CONE_COS:
+				continue
+			var better := false
+			if dot > best_dot + 0.0001:
+				better = true
+			elif absf(dot - best_dot) <= 0.0001 and dist < best_dist:
+				better = true
+			if better:
+				best_dot = dot
+				best_dist = dist
+				best = Vector2i(x, y)
+	return best
+
+
+## Gravity with pixel-perfect landing (no tunneling through thin floors)
+## and a ceiling check so roofs stop an ascending soldier dead.
+@warning_ignore("integer_division")
+func gravitate(dt: float, f: Forts) -> void:
+	var was_air := not grounded
+	grounded = false
+	vy += 1500.0 * dt
+	vy = minf(vy, 1200.0)
+	var rem := absf(vy) * dt
+	while rem > 0.0:
+		var s := minf(2.0, rem)
+		rem -= s
+		if vy >= 0.0:
+			var ny := pos.y + s
+			if f.is_solid_at(pos.x - 4.0, ny + 0.1) or f.is_solid_at(pos.x, ny + 0.1) or f.is_solid_at(pos.x + 4.0, ny + 0.1):
+				var fast := vy > 250.0
+				pos.y = float(int((ny + 0.1) / Forts.CELL) * Forts.CELL)
+				vy = 0.0
+				grounded = true
+				if was_air and fast:
+					just_landed = true
+				return
+			pos.y = ny
+		else:
+			var ny := pos.y - s
+			if f.is_solid_at(pos.x - 4.0, ny - 28.0) or f.is_solid_at(pos.x, ny - 28.0) or f.is_solid_at(pos.x + 4.0, ny - 28.0):
+				vy = 0.0
+				return
+			pos.y = ny
+
+
+func _process(dt: float) -> void:
+	if hurt_timer > 0.0:
+		hurt_timer = maxf(0.0, hurt_timer - dt)
+	position = pos
+	queue_redraw()
+
+
+func _draw() -> void:
+	var col := Forts.color_for(player)
+	if hurt_timer > 0.0 and int(hurt_timer * 20.0) % 2 == 0:
+		col = Color(1.0, 0.25, 0.22)
+	var skin := Color(0.98, 0.80, 0.62)
+	var dark := Color(0.12, 0.12, 0.16)
+	# legs
+	draw_rect(Rect2(-4.0, -8.0, 3.0, 8.0), dark)
+	draw_rect(Rect2(1.0, -8.0, 3.0, 8.0), dark)
+	# torso + belt
+	draw_rect(Rect2(-5.0, -18.0, 10.0, 10.0), col)
+	draw_rect(Rect2(-5.0, -10.0, 10.0, 1.0), Color(0.08, 0.08, 0.08))
+	# head + hair + eye
+	draw_rect(Rect2(-4.0, -26.0, 8.0, 8.0), skin)
+	draw_rect(Rect2(-4.0, -28.0, 8.0, 3.0), Color(0.25, 0.18, 0.12))
+	var ex := 2.0 if facing > 0 else -3.0
+	draw_rect(Rect2(ex, -22.0, 2.0, 2.0), Color(0.05, 0.05, 0.08))
+	# weapon barrel, pointing along the aim direction
+	var sh := Vector2(0.0, -14.0)
+	draw_line(sh, sh + aim_dir() * 13.0, dark, 3.0)
+	if active:
+		draw_circle(sh + aim_dir() * 14.0, 1.5, Color(1.0, 0.9, 0.4))
+	# name tag
+	draw_string(ThemeDB.fallback_font, Vector2(-9.0, -34.0), "P%d" % player, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 1.0, 1.0, 0.8))

@@ -1,0 +1,159 @@
+# Pixel Blaster
+
+A two-player fort-building artillery duel for **Godot 4** (4.2 or newer), rendered
+in chunky 2D pixels. Both players share one computer and one screen. Player 2
+looks away while Player 1 builds — after that, Player 1's fort is hidden while
+Player 2 builds, so only Player 2 needs to look away.
+
+## How it works
+
+### Phase 1 — Building (turn based, hidden)
+- Each player has **100 pixel-units** of budget. One grid cell costs 1 unit
+  (any brush size — the brush is just a convenience), erasing refunds what a
+  cell cost, but each player may undo/erase at most **25 pixels**.
+- Your **soldier stands at the centre of your half** from the start — build
+  the fort around it. A block painted directly on the soldier's feet lifts the
+  soldier so it stands on top of that block. Blocks painted above the soldier
+  do not move it, so you can build a roof over its head.
+- Players take turns painting fortifications **on their own half of the screen**
+  while the opponent's half is covered by an opaque curtain and the opponent's
+  drawing and soldier are completely hidden.
+- While drawing, **no gravity is in effect** — pixels float freely in mid-air.
+
+### Phase 2 — Combat
+- The instant the battle starts, the drawings become **rigid solid matter**:
+  * Neighbouring pixels (4-connectivity) form connected components that hold
+    together — **overhangs, arches and towers need no support from below**,
+    only a connection to grounded matter.
+  * A piece cut loose from the ground **falls as one rigid body**, keeping
+    its shape.
+  * A resting piece whose **centre of mass lies outside its support span
+    topples over** — pivoting around the edge of its base. Build balanced
+    structures, or use balance as a weapon: blast one side of a tower and
+    watch it tip.
+  * Physical matter can even pile up on a soldier's head (it just rests there).
+- Each player commands their soldier to:
+  - **Rocket** — flies in a dead-straight line, explosive,
+  - **Cannonball** — launched ballistically and follows gravity, bigger blast,
+  - **Pickaxe** — aimed digging tool: each swing destroys **exactly one
+    fortification block** in the direction you aim and costs **10 moves** from
+    your turn's move budget (it does not end your turn — dig a few blocks and
+    still fire). The block about to be broken is highlighted. Handy for
+    tunnelling out of your own fort or chipping into a neighbour's.
+- Hold **J** to fire your soldier's **jetpack** and fly upward. Fuel is limited
+  to **4 seconds** of continuous thrust per turn (shown as a vertical red
+  gauge beside the soldier while firing) and refills at the start of each
+  turn.
+- Every match randomly spawns **0–3 large boulders** on the map. They block
+  movement, shots and blasts like solid terrain but are **indestructible** —
+  neither explosions nor the pickaxe can break them. Like fortifications they
+  fall (and can topple) into holes if the ground under them is blasted away.
+- Each side also gets the **same random number (0–3) of oil barrels**. A
+  projectile hitting a barrel explodes normally, and the blast catapults the
+  barrel away and sets it burning; it explodes **1.5 seconds later** with a
+  cannonball-sized blast that hurts soldiers and fortifications and can ignite
+  more barrels in a chain reaction. Barrels can fall into ground holes just
+  like rocks, and stop rotating once they come to rest.
+- The **ground is destructible fortification matter** too: projectiles blast
+  real holes into it, and soldiers or loose fortification pieces can fall into
+  those holes (the pickaxe can dig into the ground as well).
+- Fortification blocks destroyed by an explosion blink red for **4 seconds**
+  afterwards, showing the damage and how the hit landed.
+- Both weapons blast holes into the fortifications on impact. Fortification
+  pixels absorb blast: each pixel a blast passes through halves its remaining
+  strength (and radius), so thick walls shield soldiers behind them — a
+  3-pixel-thick wall destroys 2 pixels on a hit and its owner survives the
+  first hit, but the second hit breaks through and kills.
+- Each player has **3 lives**, shown as hearts along the top of the screen.
+  A projectile or explosion touching a soldier costs one life; the player
+  survives the first two hits and the game ends on the third (the opponent
+  wins, including when you blow yourself up).
+- Combat is turn based; each turn you get a small walking budget to reposition.
+  Firing uses up your shot for the turn. If you have moves left afterwards you
+  can keep walking and/or press `Enter` to end your turn; the turn also ends
+  automatically once your moves are gone. A bar above your soldier shows the
+  remaining moves.
+
+## Running
+
+1. Install [Godot 4.2+](https://godotengine.org/download).
+2. Open this folder as a project (*Project → Open* / *Import*).
+3. Press **F5**.
+
+Window is 1280×720 and scales to the full screen at launch (F11 / Alt+Enter
+toggles windowed mode). Grid constants live in `scripts/forts.gd`
+(`CELL`, `GW`, `GH`, `FLOOR_ROW`) — keep `GW * CELL` = window width.
+
+## Build a standalone binary
+
+```bash
+./build.sh          # -> build/pixel-blaster, a single executable with the game embedded
+```
+
+On first run the script downloads Godot's official Linux *release* template
+(streams just the one required file out of the template package, ~100 MB) and
+caches it in `~/.cache/pixel-blaster/<version>/` for future builds. If you
+already have export templates installed (e.g. Arch's `godot-export-templates`
+package, or via *Editor → Manage Export Templates*), they are used as-is.
+
+- `./build.sh --no-fetch` — never download anything
+- `./build.sh --template /path/to/linux_release.x86_64` — use a specific template
+- `GODOT=/other/godot ./build.sh` — use a specific editor binary
+
+The script runs a headless smoke test on the produced binary automatically.
+
+## Controls
+
+### Building (mouse)
+| Input | Action |
+|---|---|
+| Left mouse | paint pixels (spends budget) |
+| Right mouse | erase own pixels (refunds budget; max 25 pixels erased per player) |
+| `1` / `2` / `3` | brush size (1×1 / 2×2 / 3×3) |
+| `Enter` | finish your drawing, hand over |
+
+### Combat (keyboard, hotseat — active player uses the keys)
+| Input | Action |
+|---|---|
+| `A` / `D` (or arrows) | turn to face that way (free, even with no moves left), then walk while held (limited per turn, auto-climbs 1-cell steps) |
+| `Shift` | **jump** (~6 cells high — hop out of your fort, over walls) |
+| `J` (hold) | **jetpack** — fly upward for up to 4 seconds of fuel per turn (red vertical gauge while in use) |
+| `W` / `S` (or arrows) | aim up / down (including below horizontal) |
+| `Q` / `E` | increase / decrease power (cannonball) |
+| `1` | select rocket |
+| `2` | select cannon |
+| `3` | select pickaxe (aim with W/S, swing with Space instantly — no countdown; 1 block / 10 moves per swing) |
+| `4` | select toy gun (firing makes a silly noise, deals no damage and ends your turn) |
+| `Space` (hold 0.7 s) | charge and fire the selected rocket/cannon/toy gun (countdown and progress bar above the soldier); the pickaxe swings instantly |
+| `Enter` | end your turn (if you have not fired yet, asks for confirmation with a 1 s lockout before a second `Enter` confirms) |
+| `F11` (or Alt+Enter) | toggle fullscreen |
+| `Esc` | quit game, `Enter` on the end screen restarts |
+
+## Tuning
+
+Everything interesting is a constant at the top of `scripts/main.gd`
+(budget, walk distance, rocket speed, cannonball launch/gravity, blast sizes in
+`scripts/projectile.gd`, settle speed, preview length...).
+
+## Tips
+
+- **Sound**: all effects are synthesised procedurally at startup (retro
+  square/noise blips — no audio asset files): painting, erasing, brush and
+  weapon clicks, handoffs, the battle fanfare, jump/land/footsteps, rocket
+  and cannon launches, looping in-flight rocket and ascending cannonball-fall
+  whistles, the toy gun's silly squeak, explosions, pickaxe swishes and digs, crumbling
+  debris, and the victory jingle.
+- Anything **connected to the ground holds** — bridges and roofs supported at
+  one end stand fine. But mind your **balance**: a heavy off-centre mass on a
+  narrow base will tip over when the fighting starts.
+- Cut a structure loose and it falls **as one piece**; topple it onto its
+  neighbours by blasting the columns on one side.
+- A dotted trajectory preview shows the first ~320 px of your shot. It disappears once you have fired for the turn; the pickaxe target highlight stays visible as long as you have enough moves to swing it.
+- **Jump with Shift** to pop out of your own fort or over a wall — but note
+  mid-air walking can't climb, and roofs will stop your head. Leave yourself
+  an exit (or dig one with your cannon), or hold **J** to fly out with the
+  jetpack (4 seconds of fuel per turn, red gauge shows what's left).
+- Trapped behind your own wall? Whip out the **pickaxe** (`3`) and tunnel out
+  block by block — each swing costs 10 of your 230 move points per turn.
+- Rockets explode on **any** solid contact — don't fire from inside your own wall.
+- Cannonballs fly above the top of the screen and come back down. Use the walls.

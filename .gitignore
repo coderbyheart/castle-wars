@@ -1,0 +1,6 @@
+.godot/
+*.translation
+build/
+export_presets.cfg
+test_driver.gd.uid
+

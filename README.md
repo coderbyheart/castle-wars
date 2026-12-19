@@ -58,7 +58,7 @@ Player 2 builds, so only Player 2 needs to look away.
 - The **ground is destructible fortification matter** too: projectiles blast
   real holes into it, and soldiers or loose fortification pieces can fall into
   those holes (the pickaxe can dig into the ground as well).
-- Fortification blocks destroyed by an explosion blink red for **4 seconds**
+- Fortification blocks destroyed by an explosion blink red **three times**
   afterwards, showing the damage and how the hit landed.
 - Both weapons blast holes into the fortifications on impact. Fortification
   pixels absorb blast: each pixel a blast passes through halves its remaining

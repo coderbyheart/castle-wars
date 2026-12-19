@@ -128,8 +128,8 @@ func _draw() -> void:
 			var sa: float = float(e["ang"])
 			draw_arc(sc, 17.0, sa - 0.55, sa - 0.55 + 1.1 * k, 7, Color(1.0, 0.97, 0.85, 1.0 - k * 0.6), 2.0)
 		elif e["kind"] == "damage":
-			# blink destroyed fortification cells red for a few seconds
-			if int(float(e["t"]) * 6.0) % 2 == 0:
+			# blink destroyed fortification cells red three times
+			if int(float(e["t"]) * main.DAMAGE_FLASH_RATE) % 2 == 0:
 				for c in e["cells"]:
 					var cr := Rect2(c.x * Forts.CELL, c.y * Forts.CELL, Forts.CELL, Forts.CELL)
 					draw_rect(cr, Color(1.0, 0.12, 0.10, 0.55))

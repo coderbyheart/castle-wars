@@ -12,7 +12,8 @@
 ##                                # that cannot send the COOP/COEP headers)
 ##   ./build.sh --no-fetch        # never download; fail if no template found
 ##   ./build.sh --template PATH   # use this export template explicitly
-##                                # (linux_release.x86_64 or web_release.zip)
+##                                # (linux_release.x86_64 or
+##                                #  web_nothreads_release.zip)
 ##   GODOT=/path/to/godot ./build.sh ...
 ##
 ## The downloaded template is cached in ~/.cache/pixel-blaster/<version>/
@@ -31,7 +32,7 @@ say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 warn(){ printf '\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
-usage() { sed -e 's/^## \{0,1\}//' -e 's/##$//' -e '3,20p;d' "$0"; }
+usage() { sed -e 's/^## \{0,1\}//' -e 's/##$//' -e '3,21p;d' "$0"; }
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -48,8 +49,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$TARGET" in
-	linux) PRESET="Linux"; OUT="$PROJECT/build/pixel-blaster";    TPL_FILE="linux_release.x86_64" ;;
-	web)   PRESET="Web";   OUT="$PROJECT/build/web/index.html";   TPL_FILE="web_release.zip"     ;;
+	linux) PRESET="Linux"; OUT="$PROJECT/build/pixel-blaster";   TPL_FILE="linux_release.x86_64" ;;
+	# variant/thread_support=false (needed for GitHub Pages) means Godot
+	# expects the *no-threads* engine build, not the standard web_release.zip
+	# (both are ~10 MB zips in 4.8 — each fully self-contained).
+	web)   PRESET="Web";   OUT="$PROJECT/build/web/index.html";  TPL_FILE="web_nothreads_release.zip" ;;
 esac
 
 GODOT="${GODOT:-$(command -v godot || true)}"
@@ -62,10 +66,19 @@ say "Godot: $GODOT ($VER_FULL)"
 ## ---------------------------------------------------------------- template --
 is_elf()    { [[ "$(head -c 4 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" == "7f454c46" ]]; }
 is_zip()    { [[ "$(head -c 4 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" == "504b0304" ]]; }
+# describe a file for error messages (magic bytes + size)
+diag() {
+	local magic="missing" size="—"
+	[[ -f "$1" ]] && {
+		magic="$(head -c 4 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+		size="$(stat -c%s "$1" 2>/dev/null) bytes"
+	}
+	printf "magic=%s size=%s" "${magic:-none}" "$size"
+}
 is_usable() {
 	case "$TARGET" in
 		linux) is_elf "$1" && [[ "$(stat -c%s "$1")" -gt 40000000 ]] ;;
-		web)   is_zip "$1" && [[ "$(stat -c%s "$1")" -gt 20000000 ]] ;;
+		web)   is_zip "$1" && [[ "$(stat -c%s "$1")" -gt 5000000  ]] ;;
 	esac
 }
 
@@ -98,23 +111,26 @@ if [[ -z "$TEMPLATE" ]]; then
 		mkdir -p "$CACHE"
 		rm -f "$TEMPLATE"
 		# preferred: stream the package and pull out only the file we need
-		curl -fsSL "$URL" | bsdtar -xOf - "templates/$TPL_FILE" >"$TEMPLATE" || true
+		# (skipped where bsdtar is unavailable — then we download fully below)
+		if command -v bsdtar >/dev/null 2>&1; then
+			curl -fsSL "$URL" | bsdtar -xOf - "templates/$TPL_FILE" >"$TEMPLATE" || true
+		fi
 		if ! is_usable "$TEMPLATE"; then
 			# fallback: download the whole package, extract, delete it again
 			rm -f "$TEMPLATE"
 			TPZ="$CACHE/templates.tpz"
-			warn "streamed extraction failed — downloading the full package instead"
+			warn "streamed extraction not available — downloading the full package instead"
 			curl -fL "$URL" -o "$TPZ"
 			unzip -o "$TPZ" "templates/$TPL_FILE" -d "$CACHE" >/dev/null
 			mv "$CACHE/templates/$TPL_FILE" "$TEMPLATE"
 			rm -f "$TPZ"
 		fi
-		is_usable "$TEMPLATE" || die "downloaded template is not usable"
+		is_usable "$TEMPLATE" || die "downloaded template is not usable ($(diag "$TEMPLATE"))"
 		[[ "$TARGET" == linux ]] && chmod +x "$TEMPLATE"
 		say "Template cached in $CACHE (reused by future builds)"
 	fi
 fi
-is_usable "$TEMPLATE" || die "template '$TEMPLATE' is not usable for the '$PRESET' export"
+is_usable "$TEMPLATE" || die "template '$TEMPLATE' is not usable for the '$PRESET' export ($(diag "$TEMPLATE"))"
 say "Export template: $TEMPLATE"
 
 ## ------------------------------------------------------------------ export --

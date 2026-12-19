@@ -1,0 +1,64 @@
+name: Deploy to GitHub Pages
+
+# Builds the browser (WebAssembly) export of the game and publishes it to
+#   https://coderbyheart.github.io/castle-wars/
+# One-time setup in the repo settings:
+#   Settings -> Pages -> Build and deployment -> Source: "GitHub Actions"
+
+on:
+  push:
+    branches: [saga]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+env:
+  GODOT_TAG: "4.8-stable"
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # build.sh finds (and caches) export templates in
+      # ~/.cache/pixel-blaster/<version>/ — reuse them between runs.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/pixel-blaster
+          key: pixel-blaster-templates-${{ env.GODOT_TAG }}
+
+      - name: Download Godot
+        run: |
+          mkdir -p "$RUNNER_TEMP/godot"
+          curl -fsSL \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_linux.x86_64.zip" \
+            -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          GODOT_BIN="$(echo "$RUNNER_TEMP"/godot/Godot_v*_linux.x86_64)"
+          chmod +x "$GODOT_BIN"
+          echo "GODOT=$GODOT_BIN" >> "$GITHUB_ENV"
+
+      - name: Build web export
+        run: ./build.sh --web
+
+      # Keep GitHub Pages' Jekyll from interfering with the exported files.
+      - name: Disable Jekyll processing
+        run: touch build/web/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/web
+
+      - id: deploy
+        uses: actions/deploy-pages@v5

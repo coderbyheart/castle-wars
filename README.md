@@ -96,11 +96,33 @@ caches it in `~/.cache/pixel-blaster/<version>/` for future builds. If you
 already have export templates installed (e.g. Arch's `godot-export-templates`
 package, or via *Editor → Manage Export Templates*), they are used as-is.
 
+- `./build.sh --web` — build the browser (WASM) version instead, into `build/web/`
 - `./build.sh --no-fetch` — never download anything
 - `./build.sh --template /path/to/linux_release.x86_64` — use a specific template
 - `GODOT=/other/godot ./build.sh` — use a specific editor binary
 
 The script runs a headless smoke test on the produced binary automatically.
+
+## Build a browser version
+
+```bash
+./build.sh --web                            # -> build/web/ (index.html + WebAssembly)
+(cd build/web && python3 -m http.server)     # local preview at http://localhost:8000/
+```
+
+The Web export is built *without* thread support, so it also runs on hosts that
+cannot send the cross-origin-isolation (`COOP`/`COEP`) HTTP headers that
+threaded Godot builds require.
+
+### Publish on GitHub Pages
+
+Every push to `saga` runs the
+[`deploy-web`](.github/workflows/deploy-web.yml) workflow, which builds the Web
+export and publishes it to
+**https://coderbyheart.github.io/castle-wars/**.
+
+One-time setup in the repository: *Settings → Pages → Build and deployment →
+Source: GitHub Actions*.
 
 ## Controls
 

@@ -290,10 +290,8 @@ func update_hud() -> void:
 				wname = "CANNON (arc)"
 			elif f.weapon == 2:
 				wname = "PICKAXE (10 moves/swing)"
-			elif f.weapon == 3:
-				wname = "TOY GUN (silly noise, ends turn)"
 			hud_info.text = "angle %d    power %d    weapon: %s    moves left: %d" % [int(f.aim), int(f.power), wname, int(f.moves_left)]
-			hud_help.text = "A/D move    W/S aim    Q/E power    1 rocket    2 cannon    3 pickaxe    4 toy gun    SHIFT jump    J jetpack    hold SPACE fire/use    ENTER end turn"
+			hud_help.text = "A/D move    W/S aim    Q/E power    1 rocket    2 cannon    3 pickaxe    SHIFT jump    J jetpack    hold SPACE fire/use    ENTER end turn"
 			if _end_confirm_timer >= 0.0:
 				if _end_confirm_timer > 0.0:
 					hud_confirm.text = "END TURN WITHOUT FIRING?    wait %.1f s    (ENTER)" % _end_confirm_timer
@@ -593,9 +591,6 @@ func fire() -> void:
 	if f.has_fired:
 		sfx.play("deny", -8.0)
 		return
-	if f.weapon == 3:
-		fire_toy_gun(f)
-		return
 	f.has_fired = true
 	var dir := f.aim_dir()
 	var speed := ROCKET_SPEED
@@ -617,20 +612,6 @@ func fire() -> void:
 		var a := randf() * TAU
 		var sp := 40.0 + randf() * 90.0
 		effects.append({"kind": "spark", "pos": p0, "vel": Vector2(cos(a), sin(a)) * sp, "t": 0.0, "dur": 0.3 + randf() * 0.2})
-
-
-func fire_toy_gun(f: Figure) -> void:
-	## Harmless toy gun: makes a silly noise, deals no damage, counts as the
-	## turn's shot. The turn ends once the soldier has no moves left, or on Enter.
-	f.has_fired = true
-	var p0 := f.muzzle()
-	sfx.play("toy_gun", -3.0, randf_range(0.95, 1.05))
-	for i in range(3):
-		var a := randf() * TAU
-		var sp := 20.0 + randf() * 45.0
-		effects.append({"kind": "spark", "pos": p0, "vel": Vector2(cos(a), sin(a)) * sp, "t": 0.0, "dur": 0.25 + randf() * 0.15})
-	if f.moves_left <= 0.0:
-		end_turn()
 
 
 func swing_pickaxe(f: Figure) -> void:
@@ -929,9 +910,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			elif k.keycode == KEY_3:
 				figs[current_player - 1].weapon = 2
 				sfx.play("weapon", -10.0)
-			elif k.keycode == KEY_4:
-				figs[current_player - 1].weapon = 3
-				sfx.play("weapon", -10.0)
 		State.GAMEOVER:
 			if is_enter(k) and enter_lock <= 0.0:
 				get_tree().reload_current_scene()
@@ -981,8 +959,8 @@ func preview_points() -> PackedVector2Array:
 	var f: Figure = figs[current_player - 1]
 	if f.has_fired:
 		return pts   # shot already used: no aiming indicator
-	if f.weapon == 2 or f.weapon == 3:
-		return pts   # pickaxe highlights a cell; toy gun has no trajectory
+	if f.weapon == 2:
+		return pts   # pickaxe highlights a cell instead
 	var speed := ROCKET_SPEED
 	if f.weapon == 1:
 		speed = f.power * CANNON_K

@@ -22,7 +22,7 @@ var pos := Vector2()
 var vy := 0.0
 var aim := 45.0         # elevation in degrees, -85..85 (negative aims downward)
 var power := 70.0       # 10..100, drives the cannonball launch speed
-var weapon := 0         # 0 = rocket, 1 = cannon, 2 = pickaxe, 3 = toy gun
+var weapon := 0         # 0 = rocket, 1 = cannon, 2 = pickaxe
 var moves_left := 0.0   # walking budget for the current turn (px)
 var has_fired := false  # already used the weapon this turn?
 var active := false

@@ -205,10 +205,6 @@ func _build() -> void:
 	cn = _mix(cn, _noise(0.30, 0.42, 2.2, 0.22), 0.0)
 	_store("fire_cannon", cn)                                             # deep boom
 	_store("weapon", _tone(0.035, 950.0, 600.0, 0, 0.20, 2.0))           # switch click
-	var tg := _tone(0.11, 500.0, 1800.0, 1, 0.32, 0.8)                   # toy gun: squeaky wheeze
-	tg = _mix(tg, _tone(0.22, 1700.0, 240.0, 1, 0.30, 1.4), 0.10)
-	tg = _mix(tg, _noise(0.07, 0.16, 2.5, 0.20), 0.0)
-	_store("toy_gun", tg)
 
 	var ex := _noise(0.55, 0.55, 2.0, 0.30)                               # explosion
 	ex = _mix(ex, _tone(0.45, 110.0, 32.0, 2, 0.60, 1.6), 0.0)

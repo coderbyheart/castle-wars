@@ -145,8 +145,7 @@ Source: GitHub Actions*.
 | `1` | select rocket |
 | `2` | select cannon |
 | `3` | select pickaxe (aim with W/S, swing with Space instantly — no countdown; 1 block / 10 moves per swing) |
-| `4` | select toy gun (firing makes a silly noise, deals no damage and ends your turn) |
-| `Space` (hold 0.7 s) | charge and fire the selected rocket/cannon/toy gun (countdown and progress bar above the soldier); the pickaxe swings instantly |
+| `Space` (hold 0.7 s) | charge and fire the selected rocket/cannon (countdown and progress bar above the soldier); the pickaxe swings instantly |
 | `Enter` | end your turn (if you have not fired yet, asks for confirmation with a 1 s lockout before a second `Enter` confirms) |
 | `F11` (or Alt+Enter) | toggle fullscreen |
 | `Esc` | quit game, `Enter` on the end screen restarts |
@@ -163,8 +162,8 @@ Everything interesting is a constant at the top of `scripts/main.gd`
   square/noise blips — no audio asset files): painting, erasing, brush and
   weapon clicks, handoffs, the battle fanfare, jump/land/footsteps, rocket
   and cannon launches, looping in-flight rocket and ascending cannonball-fall
-  whistles, the toy gun's silly squeak, explosions, pickaxe swishes and digs, crumbling
-  debris, and the victory jingle.
+  whistles, explosions, pickaxe swishes and digs, crumbling debris, and the
+  victory jingle.
 - Anything **connected to the ground holds** — bridges and roofs supported at
   one end stand fine. But mind your **balance**: a heavy off-centre mass on a
   narrow base will tip over when the fighting starts.

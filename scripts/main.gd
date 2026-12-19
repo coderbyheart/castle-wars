@@ -82,7 +82,7 @@ var _fire_hold := 0.0             # how long Space has been held this press
 var _fire_lock := false           # ignore held fire key until released after firing/switching turns
 var projectiles: Array = []
 var burning_barrels: Array = []    # hit barrels flying/burning until they explode
-var effects: Array = []            # {"kind": "blast"/"spark"/"damage", ...}
+var effects: Array = []            # {"kind": "blast"/"spark"/"ember"/"damage", ...}
 var end_timer := -1.0
 var _end_confirm_timer := -1.0    # >=0 while end-turn-without-firing prompt is open
 var enter_lock := 0.0
@@ -169,7 +169,14 @@ func _physics_process(dt: float) -> void:
 		if e["kind"] == "spark":
 			e["vel"] = e["vel"] + Vector2(0.0, 700.0) * dt
 			e["pos"] = e["pos"] + e["vel"] * dt
-	effects = effects.filter(func(e): return float(e["t"]) < float(e["dur"]))
+		elif e["kind"] == "ember":
+			_update_ember(e, dt)
+	effects = effects.filter(func(e):
+		if e["kind"] == "ember":
+			if bool(e.get("landed", false)):
+				return float(e["cool"]) < float(e["cool_dur"])
+			return float(e["t"]) < 4.0
+		return float(e["t"]) < float(e["dur"]))
 
 	# pixel gravity only exists after the drawings have "turned solid"
 	if state == State.COMBAT or state == State.FLYING or state == State.GAMEOVER:
@@ -215,6 +222,40 @@ func _physics_process(dt: float) -> void:
 						state = State.COMBAT
 		_:
 			pass
+
+
+func _spawn_ember(pos: Vector2, vel: Vector2, cool_dur: float) -> void:
+	effects.append({
+		"kind": "ember",
+		"pos": pos,
+		"vel": vel,
+		"t": 0.0,
+		"dur": 0.0,
+		"landed": false,
+		"cool": 0.0,
+		"cool_dur": cool_dur,
+	})
+
+
+func _update_ember(e: Dictionary, dt: float) -> void:
+	if bool(e.get("landed", false)):
+		e["cool"] = float(e["cool"]) + dt
+		return
+	e["vel"] = e["vel"] + Vector2(0.0, 700.0) * dt
+	var move: Vector2 = e["vel"] * dt
+	var steps := maxi(1, int(ceil(move.length() / 2.0)))
+	var svec := move / float(steps)
+	for _i in range(steps):
+		var next_pos: Vector2 = e["pos"] + svec
+		if forts.is_solid_at(next_pos.x, next_pos.y) or next_pos.y >= screen_h() - 1.5:
+			var ground_y := screen_h() - 1.5
+			if next_pos.y < screen_h() - 1.5:
+				ground_y = float(int(next_pos.y / Forts.CELL) * Forts.CELL) - 1.5
+			e["pos"] = Vector2(clampf(next_pos.x, 2.0, screen_w() - 2.0), ground_y)
+			e["vel"] = Vector2.ZERO
+			e["landed"] = true
+			break
+		e["pos"] = next_pos
 
 
 # ---------------------------------------------------------------------------
@@ -917,7 +958,7 @@ func explode_at(center: Vector2, radius: float) -> void:
 	for i in range(10):
 		var a := randf() * TAU
 		var sp := 60.0 + randf() * 160.0
-		effects.append({"kind": "spark", "pos": center + Vector2(randf() - 0.5, randf() - 0.5) * 6.0, "vel": Vector2(cos(a), sin(a)) * sp, "t": 0.0, "dur": 0.5 + randf() * 0.3})
+		_spawn_ember(center + Vector2(randf() - 0.5, randf() - 0.5) * 6.0, Vector2(cos(a), sin(a)) * sp, 0.4 + randf() * 0.3)
 	# chain reaction: the blast ignites every barrel within its radius
 	for bid in forts.barrel_ids_in_radius(center, radius):
 		var bc := forts.barrel_center(bid)
@@ -968,7 +1009,7 @@ func ignite_barrel(id: int, push: Vector2) -> void:
 	for i in range(6):
 		var a := randf() * TAU
 		var sp := 50.0 + randf() * 110.0
-		effects.append({"kind": "spark", "pos": center, "vel": Vector2(cos(a), sin(a)) * sp, "t": 0.0, "dur": 0.35 + randf() * 0.25})
+		_spawn_ember(center, Vector2(cos(a), sin(a)) * sp, 0.35 + randf() * 0.25)
 
 
 func _burning_barrel_hits_x(nx: float, y: float, vx: float) -> bool:
@@ -1033,7 +1074,7 @@ func update_burning_barrels(dt: float) -> void:
 		while float(b["fire_acc"]) >= 0.045:
 			b["fire_acc"] = float(b["fire_acc"]) - 0.045
 			var fp := pos + Vector2(randf_range(-5.0, 5.0), randf_range(-11.0, 2.0))
-			effects.append({"kind": "spark", "pos": fp, "vel": Vector2(randf_range(-25.0, 25.0), randf_range(-90.0, -35.0)), "t": 0.0, "dur": 0.3 + randf() * 0.25})
+			_spawn_ember(fp, Vector2(randf_range(-25.0, 25.0), randf_range(-90.0, -35.0)), 0.45 + randf() * 0.25)
 		if timer <= 0.0:
 			b["dead"] = true
 			explosions.append(pos)

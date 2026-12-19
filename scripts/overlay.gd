@@ -134,6 +134,15 @@ func _draw() -> void:
 					var cr := Rect2(c.x * Forts.CELL, c.y * Forts.CELL, Forts.CELL, Forts.CELL)
 					draw_rect(cr, Color(1.0, 0.12, 0.10, 0.55))
 					draw_rect(cr, Color(1.0, 0.35, 0.28, 0.95), false, 1.0)
+		elif e["kind"] == "ember":
+			var pp: Vector2 = e["pos"]
+			if bool(e.get("landed", false)):
+				var cool := clampf(float(e["cool"]) / float(e["cool_dur"]), 0.0, 1.0)
+				var col := Color(1.0, 0.62, 0.18).lerp(Color(0.36, 0.34, 0.38), cool)
+				col.a = 1.0 - cool * cool
+				draw_rect(Rect2(pp.x - 1.5, pp.y - 1.5, 3.0, 3.0), col)
+			else:
+				draw_rect(Rect2(pp.x - 1.5, pp.y - 1.5, 3.0, 3.0), Color(1.0, 0.78, 0.35, 1.0))
 		else:
 			var pp: Vector2 = e["pos"]
 			draw_rect(Rect2(pp.x - 1.5, pp.y - 1.5, 3.0, 3.0), Color(1.0, 0.8, 0.4, 1.0 - k))

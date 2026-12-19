@@ -107,8 +107,9 @@ func _ready() -> void:
 	spawn_figures()      # the soldiers exist from the start: each player
 	# builds their fort around their own soldier at the centre of their half
 	current_player = 1
+	var version := str(ProjectSettings.get_setting("application/config/version", "dev"))
 	enter_handoff(
-		"PIXEL BLASTER\n\n" +
+		"PIXEL BLASTER v%s\n\n" % version +
 		"PLAYER 1 — grab the mouse and paint your fort.\n" +
 		"PLAYER 2 — look away from the screen now!\n\n" +
 		"Each player has 100 pixel-units.\n" +

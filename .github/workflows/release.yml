@@ -1,6 +1,8 @@
-name: Deploy to GitHub Pages
+name: Release
 
-# Builds the browser (WebAssembly) export of the game and publishes it to
+# semantic-release determines the next version from Conventional Commits,
+# writes it into project.godot, builds the Linux and Web exports, creates the
+# GitHub release/tag with both artifacts, and deploys the Web build to Pages:
 #   https://coderbyheart.github.io/castle-wars/
 # One-time setup in the repo settings:
 #   Settings -> Pages -> Build and deployment -> Source: "GitHub Actions"
@@ -11,25 +13,38 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  issues: write
+  pull-requests: write
   pages: write
   id-token: write
 
 concurrency:
-  group: github-pages
-  cancel-in-progress: true
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   GODOT_TAG: "4.8-stable"
 
 jobs:
-  build-and-deploy:
+  release:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      released: ${{ steps.semantic.outputs.released }}
+      version: ${{ steps.semantic.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
 
       # build.sh finds (and caches) export templates in
       # ~/.cache/pixel-blaster/<version>/ — reuse them between runs.
@@ -49,16 +64,30 @@ jobs:
           chmod +x "$GODOT_BIN"
           echo "GODOT=$GODOT_BIN" >> "$GITHUB_ENV"
 
-      - name: Build web export
-        run: ./build.sh --web
+      - name: Semantic release
+        id: semantic
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run release
 
       # Keep GitHub Pages' Jekyll from interfering with the exported files.
       - name: Disable Jekyll processing
+        if: steps.semantic.outputs.released == 'true'
         run: touch build/web/.nojekyll
 
-      - uses: actions/upload-pages-artifact@v5
+      - name: Upload Pages artifact
+        if: steps.semantic.outputs.released == 'true'
+        uses: actions/upload-pages-artifact@v5
         with:
           path: build/web
 
+  deploy-web:
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v5

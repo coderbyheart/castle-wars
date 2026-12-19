@@ -114,12 +114,15 @@ The Web export is built *without* thread support, so it also runs on hosts that
 cannot send the cross-origin-isolation (`COOP`/`COEP`) HTTP headers that
 threaded Godot builds require.
 
-### Publish on GitHub Pages
+### Automated releases and GitHub Pages
 
 Every push to `saga` runs the
-[`deploy-web`](.github/workflows/deploy-web.yml) workflow, which builds the Web
-export and publishes it to
-**https://coderbyheart.github.io/castle-wars/**.
+[`release`](.github/workflows/release.yml) workflow. It uses
+[semantic-release](https://semantic-release.gitbook.io/semantic-release/) with
+Conventional Commits to determine the next version, writes that version into
+`project.godot` (so the start screen shows it), builds the Linux and Web
+exports, and publishes them as GitHub release assets. The Web export is also
+deployed to **https://coderbyheart.github.io/castle-wars/**.
 
 One-time setup in the repository: *Settings → Pages → Build and deployment →
 Source: GitHub Actions*.

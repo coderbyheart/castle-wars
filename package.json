@@ -1,0 +1,23 @@
+{
+  "name": "pixel-blaster",
+  "version": "0.0.0-development",
+  "private": true,
+  "description": "Two-player fort-building artillery duel on one screen.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/coderbyheart/castle-wars.git"
+  },
+  "engines": {
+    "node": ">=26.13"
+  },
+  "scripts": {
+    "release": "semantic-release"
+  },
+  "devDependencies": {
+    "@semantic-release/commit-analyzer": "^14.0.0",
+    "@semantic-release/exec": "^8.0.1",
+    "@semantic-release/github": "^13.0.2",
+    "@semantic-release/release-notes-generator": "^15.0.1",
+    "semantic-release": "^26.0.3"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "branches": ["saga"],
+  "plugins": [
+    "@semantic-release/commit-analyzer",
+    "@semantic-release/release-notes-generator",
+    [
+      "@semantic-release/exec",
+      {
+        "prepareCmd": "./scripts/set-version.sh ${nextRelease.version}",
+        "publishCmd": "./scripts/build-release.sh"
+      }
+    ],
+    [
+      "@semantic-release/github",
+      {
+        "assets": [
+          {
+            "path": "build/pixel-blaster",
+            "label": "Linux x86_64 executable"
+          },
+          {
+            "path": "build/pixel-blaster-web.zip",
+            "label": "Web build (HTML/WASM)"
+          }
+        ]
+      }
+    ]
+  ]
+}

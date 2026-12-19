@@ -17,6 +17,9 @@ const PICK_CONE_COS := 0.42 # target must lie within ~65° of the aim direction
 const PICK_COST := 10.0     # move-budget spent per pickaxe swing
 
 var player := 1
+var display_name := ""
+var hair_color := Color(0.25, 0.18, 0.12)
+var shirt_color := Color(0.29, 0.72, 0.95)
 var facing := 1        # +1 right, -1 left
 var pos := Vector2()
 var vy := 0.0
@@ -220,7 +223,7 @@ func _process(dt: float) -> void:
 
 
 func _draw() -> void:
-	var col := Forts.color_for(player)
+	var col := shirt_color
 	if hurt_timer > 0.0 and int(hurt_timer * 20.0) % 2 == 0:
 		col = Color(1.0, 0.25, 0.22)
 	var skin := Color(0.98, 0.80, 0.62)
@@ -233,7 +236,7 @@ func _draw() -> void:
 	draw_rect(Rect2(-5.0, -10.0, 10.0, 1.0), Color(0.08, 0.08, 0.08))
 	# head + hair + eye
 	draw_rect(Rect2(-4.0, -26.0, 8.0, 8.0), skin)
-	draw_rect(Rect2(-4.0, -28.0, 8.0, 3.0), Color(0.25, 0.18, 0.12))
+	draw_rect(Rect2(-4.0, -28.0, 8.0, 3.0), hair_color)
 	var ex := 2.0 if facing > 0 else -3.0
 	draw_rect(Rect2(ex, -22.0, 2.0, 2.0), Color(0.05, 0.05, 0.08))
 	# weapon barrel, pointing along the aim direction
@@ -242,4 +245,6 @@ func _draw() -> void:
 	if active:
 		draw_circle(sh + aim_dir() * 14.0, 1.5, Color(1.0, 0.9, 0.4))
 	# name tag
-	draw_string(ThemeDB.fallback_font, Vector2(-9.0, -34.0), "P%d" % player, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 1.0, 1.0, 0.8))
+	var tag := display_name if not display_name.is_empty() else "P%d" % player
+	var tag_w := ThemeDB.fallback_font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+	draw_string(ThemeDB.fallback_font, Vector2(-tag_w * 0.5, -34.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 1.0, 1.0, 0.8))

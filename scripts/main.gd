@@ -11,6 +11,8 @@ extends Node2D
 ##   the game — the other player wins.
 
 const OverlayGd := preload("res://scripts/overlay.gd")
+const ColorChoiceGd := preload("res://scripts/color_choice.gd")
+const CharacterPreviewGd := preload("res://scripts/character_preview.gd")
 
 enum State { HANDOFF, BUILD, COMBAT, FLYING, GAMEOVER }
 
@@ -39,11 +41,33 @@ const BARREL_BLAST_RADIUS := 44.0 # same as a cannonball blast
 const BARREL_LAUNCH_SPEED := 300.0
 const BARREL_LAUNCH_LIFT := 210.0
 const BARREL_GRAVITY := 900.0
+const HAIR_OPTIONS := [
+	{"name": "Brown", "color": Color(0.25, 0.18, 0.12)},
+	{"name": "Black", "color": Color(0.08, 0.07, 0.09)},
+	{"name": "Blonde", "color": Color(0.95, 0.82, 0.38)},
+	{"name": "Ginger", "color": Color(0.78, 0.28, 0.12)},
+	{"name": "Silver", "color": Color(0.82, 0.84, 0.90)},
+]
+const SHIRT_OPTIONS := [
+	{"name": "Red", "color": Color(0.86, 0.25, 0.22)},
+	{"name": "Blue", "color": Color(0.29, 0.72, 0.95)},
+	{"name": "Orange", "color": Color(1.0, 0.52, 0.25)},
+	{"name": "Green", "color": Color(0.35, 0.78, 0.38)},
+	{"name": "Purple", "color": Color(0.68, 0.45, 0.92)},
+	{"name": "Black", "color": Color(0.08, 0.08, 0.10)},
+]
 
 # ----------------------------- state ----------------------------------------
+static var _next_starter := 1
+
 var state: State = State.HANDOFF
 var pending: State = State.BUILD
+var starting_player := 1
 var current_player := 1
+var player_names := ["", "Player 1", "Player 2"]
+var player_hair := [0, 0, 0]
+var player_shirt := [0, 1, 2]
+var _on_start_screen := false
 var budgets := [0, BUILD_BUDGET, BUILD_BUDGET]   # index 1 = player one, 2 = player two
 var undos_left := [0, UNDO_LIMIT, UNDO_LIMIT]    # remaining erase/undo pixels per player
 var lives := [0, START_LIVES, START_LIVES]       # hits remaining (shown as hearts)
@@ -80,6 +104,14 @@ var hud_confirm: Label
 var ui_overlay: CanvasLayer
 var ui_dim: ColorRect
 var ui_text: Label
+var ui_start: VBoxContainer
+var start_title: Label
+var start_info: Label
+var p1_name_edit: LineEdit
+var p2_name_edit: LineEdit
+var hair_choices := [null, null, null]
+var shirt_choices := [null, null, null]
+var previews := [null, null, null]
 
 
 func _ready() -> void:
@@ -106,17 +138,20 @@ func _ready() -> void:
 
 	spawn_figures()      # the soldiers exist from the start: each player
 	# builds their fort around their own soldier at the centre of their half
-	current_player = 1
-	var version := str(ProjectSettings.get_setting("application/config/version", "dev"))
-	enter_handoff(
-		"PIXEL BLASTER v%s\n\n" % version +
-		"PLAYER 1 — grab the mouse and paint your fort.\n" +
-		"PLAYER 2 — look away from the screen now!\n\n" +
+	starting_player = _next_starter
+	_next_starter = 3 - starting_player   # alternate the starter next game
+	current_player = starting_player
+	start_info.text = (
+		"PLAYER %d — grab the mouse and paint your fort first.\n" % starting_player +
+		"PLAYER %d — look away from the screen now!\n\n" % (3 - starting_player) +
 		"Each player has 100 pixel-units.\n" +
 		"Your soldier stands at the centre of your half —\n" +
 		"build the fort around it (blocks painted on it lift it up).\n\n" +
-		"F11 / Alt+Enter toggles fullscreen.\n\n" +
-		"[ENTER] start building", State.BUILD)
+		"F11 / Alt+Enter toggles fullscreen."
+	)
+	var version := str(ProjectSettings.get_setting("application/config/version", "dev"))
+	start_title.text = "PIXEL BLASTER v%s" % version
+	enter_handoff("", State.BUILD, true)
 	queue_redraw()
 
 
@@ -265,6 +300,85 @@ func build_ui() -> void:
 	ui_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	ui_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
+	build_start_screen()
+
+
+func build_start_screen() -> void:
+	ui_start = VBoxContainer.new()
+	ui_start.position = Vector2(140.0, 42.0)
+	ui_start.custom_minimum_size = Vector2(1000.0, 0.0)
+	ui_start.add_theme_constant_override("separation", 14)
+	ui_overlay.add_child(ui_start)
+	ui_start.visible = false
+
+	start_title = Label.new()
+	start_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	start_title.add_theme_font_size_override("font_size", 44)
+	ui_start.add_child(start_title)
+
+	start_info = Label.new()
+	start_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	start_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	start_info.add_theme_font_size_override("font_size", 20)
+	ui_start.add_child(start_info)
+
+	var names_row := HBoxContainer.new()
+	names_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	names_row.add_theme_constant_override("separation", 40)
+	ui_start.add_child(names_row)
+
+	p1_name_edit = make_player_column(names_row, 1)
+	p2_name_edit = make_player_column(names_row, 2)
+
+	var hint := Label.new()
+	hint.text = "[ENTER] start building    (Tab selects fields; Up/Down changes colors)"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 22)
+	ui_start.add_child(hint)
+
+
+func make_player_column(parent: Node, p: int) -> LineEdit:
+	var card := HBoxContainer.new()
+	card.add_theme_constant_override("separation", 12)
+	parent.add_child(card)
+
+	var preview: Control = CharacterPreviewGd.new()
+	preview.setup(p, player_name(p), player_hair_color(p), player_shirt_color(p), 1 if p == 1 else -1)
+	card.add_child(preview)
+	previews[p] = preview
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	card.add_child(col)
+	var label := Label.new()
+	label.text = "PLAYER %d NAME" % p
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 18)
+	label.add_theme_color_override("font_color", Forts.color_for(p))
+	col.add_child(label)
+	var edit := LineEdit.new()
+	edit.placeholder_text = "Player %d" % p
+	edit.max_length = 16
+	edit.custom_minimum_size = Vector2(280.0, 42.0)
+	edit.add_theme_font_size_override("font_size", 22)
+	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	edit.text_submitted.connect(_on_name_submitted.bind(p))
+	edit.text_changed.connect(_on_name_changed.bind(p))
+	col.add_child(edit)
+
+	var hair: Control = ColorChoiceGd.new()
+	hair.setup("HAIR", HAIR_OPTIONS, player_hair[p])
+	hair.selection_changed.connect(_on_style_changed.bind(p))
+	col.add_child(hair)
+	hair_choices[p] = hair
+
+	var shirt: Control = ColorChoiceGd.new()
+	shirt.setup("T-SHIRT", SHIRT_OPTIONS, player_shirt[p])
+	shirt.selection_changed.connect(_on_style_changed.bind(p))
+	col.add_child(shirt)
+	shirt_choices[p] = shirt
+	return edit
+
 
 func make_label(parent: Node, x: float, y: float, px: int) -> Label:
 	var l := Label.new()
@@ -278,13 +392,13 @@ func update_hud() -> void:
 	hud_confirm.text = ""
 	match state:
 		State.BUILD:
-			hud_title.text = "BUILDING — PLAYER %d" % current_player
+			hud_title.text = "BUILDING — %s" % player_name(current_player)
 			hud_title.add_theme_color_override("font_color", Forts.color_for(current_player))
 			hud_info.text = "pixels left: %d    undo left: %d    brush: %dx%d (1 unit per pixel)" % [budgets[current_player], undos_left[current_player], brush, brush]
 			hud_help.text = "left mouse: paint    right mouse: erase (max %d)    keys 1/2/3: brush size    ENTER: done" % UNDO_LIMIT
 		State.COMBAT:
 			var f: Figure = figs[current_player - 1]
-			hud_title.text = "BATTLE — PLAYER %d" % current_player
+			hud_title.text = "BATTLE — %s" % player_name(current_player)
 			hud_title.add_theme_color_override("font_color", Forts.color_for(current_player))
 			var wname := "ROCKET (straight)"
 			if f.weapon == 1:
@@ -315,13 +429,16 @@ func update_hud() -> void:
 # ---------------------------------------------------------------------------
 # phase transitions
 # ---------------------------------------------------------------------------
-func enter_handoff(text: String, next: State) -> void:
+func enter_handoff(text: String, next: State, show_start := false) -> void:
 	state = State.HANDOFF
 	pending = next
+	_on_start_screen = show_start
 	enter_lock = 0.35
 	ui_overlay.visible = true
 	ui_dim.color = Color(0.02, 0.02, 0.05, 0.92)
-	ui_text.text = text
+	ui_start.visible = show_start
+	ui_text.visible = not show_start
+	ui_text.text = "" if show_start else text
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	for f in figs:
 		f.visible = false   # no soldier leaks during handoffs
@@ -331,8 +448,66 @@ func enter_handoff(text: String, next: State) -> void:
 		sfx.play("handoff", -5.0)
 
 
+func player_name(p: int) -> String:
+	return str(player_names[p])
+
+
+func player_hair_color(p: int) -> Color:
+	return HAIR_OPTIONS[int(player_hair[p])]["color"]
+
+
+func player_shirt_color(p: int) -> Color:
+	return SHIRT_OPTIONS[int(player_shirt[p])]["color"]
+
+
+func _apply_start_options() -> void:
+	var n1 := p1_name_edit.text.strip_edges()
+	var n2 := p2_name_edit.text.strip_edges()
+	player_names[1] = n1 if not n1.is_empty() else "Player 1"
+	player_names[2] = n2 if not n2.is_empty() else "Player 2"
+	for p in [1, 2]:
+		player_hair[p] = hair_choices[p].get_selected_index()
+		player_shirt[p] = shirt_choices[p].get_selected_index()
+		var f: Figure = figs[p - 1]
+		f.display_name = player_name(p)
+		f.hair_color = player_hair_color(p)
+		f.shirt_color = player_shirt_color(p)
+
+
+func _on_name_changed(text: String, p: int) -> void:
+	if previews[p] == null:
+		return
+	var shown := text.strip_edges()
+	if shown.is_empty():
+		shown = "Player %d" % p
+	previews[p].set_display_name(shown)
+
+
+func _on_style_changed(_index: int, p: int) -> void:
+	if previews[p] == null:
+		return
+	previews[p].set_colors(hair_choices[p].get_selected_color(), shirt_choices[p].get_selected_color())
+
+
+func _on_name_submitted(_text: String, p: int) -> void:
+	if not _on_start_screen or state != State.HANDOFF:
+		return
+	if p == 1:
+		p2_name_edit.grab_focus()
+		p2_name_edit.select_all()
+	elif enter_lock <= 0.0:
+		leave_handoff()
+
+
 func leave_handoff() -> void:
+	if _on_start_screen:
+		_apply_start_options()
+	_on_start_screen = false
 	ui_overlay.visible = false
+	ui_start.visible = false
+	ui_text.visible = true
+	p1_name_edit.release_focus()
+	p2_name_edit.release_focus()
 	enter_lock = 0.35
 	match pending:
 		State.BUILD:
@@ -360,11 +535,17 @@ func start_build() -> void:
 func finish_build() -> void:
 	fort_visible(current_player, false)       # hide the drawing before the handoff
 	enter_lock = 0.35
-	if current_player == 1:
-		current_player = 2
-		enter_handoff("FORTS DRAWN\n\nPLAYER 2 — your turn at the mouse.\nPLAYER 1 — your fort is hidden while Player 2 builds.\n\n[ENTER] continue", State.BUILD)
+	if current_player == starting_player:
+		var first: int = starting_player
+		current_player = 3 - first
+		enter_handoff(
+			"FORTS DRAWN\n\n%s — your turn at the mouse.\n%s — your fort is hidden while %s builds.\n\n[ENTER] continue" % [
+				player_name(current_player), player_name(first), player_name(current_player)],
+			State.BUILD)
 	else:
-		enter_handoff("FORTS COMPLETE\n\nThe drawings have become rigid solid matter.\nAnything unattached falls; anything off balance topples!\n\nBATTLE — PLAYER 1 fires first.\n\n[ENTER] to battle", State.COMBAT)
+		enter_handoff(
+			"FORTS COMPLETE\n\nThe drawings have become rigid solid matter.\nAnything unattached falls; anything off balance topples!\n\nBATTLE — %s fires first.\n\n[ENTER] to battle" % player_name(starting_player),
+			State.COMBAT)
 
 
 func start_battle() -> void:
@@ -373,7 +554,7 @@ func start_battle() -> void:
 	for f in figs:
 		f.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	start_turn(1)
+	start_turn(starting_player)
 
 
 func start_turn(p: int) -> void:
@@ -399,14 +580,17 @@ func start_turn(p: int) -> void:
 func game_over(p_loser: int) -> void:
 	loser = p_loser
 	state = State.GAMEOVER
+	_on_start_screen = false
 	projectiles.clear()
 	sfx.stop_loop("flight")
 	sfx.stop_loop("jetpack")
 	for f in figs:
 		f.jet_active = false
 	end_timer = -1.0
+	ui_start.visible = false
+	ui_text.visible = true
 	ui_dim.color = Color(0.02, 0.02, 0.05, 0.72)
-	ui_text.text = "PLAYER %d IS HIT — PLAYER %d WINS!\n\n[ENTER] play again" % [p_loser, 3 - p_loser]
+	ui_text.text = "%s IS HIT — %s WINS!\n\n[ENTER] play again" % [player_name(p_loser), player_name(3 - p_loser)]
 	ui_overlay.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	sfx.play("win", -3.0)
@@ -419,6 +603,9 @@ func spawn_figures() -> void:
 	for p in [1, 2]:
 		var f := Figure.new()
 		f.player = p
+		f.display_name = player_name(p)
+		f.hair_color = player_hair_color(p)
+		f.shirt_color = player_shirt_color(p)
 		f.facing = 1 if p == 1 else -1
 		# dead centre of each player's half, standing on the ground
 		f.pos = Vector2(screen_w() * (0.25 if p == 1 else 0.75), Forts.FLOOR_ROW * Forts.CELL)

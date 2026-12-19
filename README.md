@@ -17,7 +17,8 @@ Player 2 builds, so only Player 2 needs to look away.
   do not move it, so you can build a roof over its head.
 - Players take turns painting fortifications **on their own half of the screen**
   while the opponent's half is covered by an opaque curtain and the opponent's
-  drawing and soldier are completely hidden.
+  drawing and soldier are completely hidden. The starting player alternates
+  each time a new game begins.
 - While drawing, **no gravity is in effect** — pixels float freely in mid-air.
 
 ### Phase 2 — Combat
@@ -81,8 +82,15 @@ Player 2 builds, so only Player 2 needs to look away.
 3. Press **F5**.
 
 Window is 1280×720 and scales to the full screen at launch (F11 / Alt+Enter
-toggles windowed mode). Grid constants live in `scripts/forts.gd`
-(`CELL`, `GW`, `GH`, `FLOOR_ROW`) — keep `GW * CELL` = window width.
+toggles windowed mode). On the start screen you can click each player's name
+field (or press `Tab` to move through both players' name, hair color, and
+T-shirt color fields). With a color field focused, use `Up`/`Down` (or the
+mouse wheel) to pick one of five hair colors and six T-shirt colors. Each
+player column shows a live character preview with their name above it. Blank
+name fields fall back to “Player 1” and “Player 2”. Names are used in turn
+prompts, the HUD, soldier labels, and the winner screen. Grid constants live in
+`scripts/forts.gd` (`CELL`, `GW`, `GH`, `FLOOR_ROW`) — keep `GW * CELL` = window
+width.
 
 ## Build a standalone binary
 

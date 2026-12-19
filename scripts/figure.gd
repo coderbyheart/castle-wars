@@ -15,6 +15,8 @@ const JETPACK_SPEED := 300.0     # px/s upward thrust while the jetpack is firin
 const PICK_REACH := 26.0    # px the pickaxe reaches from the soldier's chest
 const PICK_CONE_COS := 0.42 # target must lie within ~65° of the aim direction
 const PICK_COST := 10.0     # move-budget spent per pickaxe swing
+const KNOCKBACK_SPEED := 280.0   # horizontal/radial launch speed from a blast (px/s)
+const KNOCKBACK_LIFT := 320.0    # extra upward launch speed from a blast (px/s)
 
 var player := 1
 var display_name := ""
@@ -22,6 +24,7 @@ var hair_color := Color(0.25, 0.18, 0.12)
 var shirt_color := Color(0.29, 0.72, 0.95)
 var facing := 1        # +1 right, -1 left
 var pos := Vector2()
+var vx := 0.0          # horizontal velocity from blast knockback
 var vy := 0.0
 var aim := 45.0         # elevation in degrees, -85..85 (negative aims downward)
 var power := 70.0       # 10..100, drives the cannonball launch speed
@@ -146,6 +149,25 @@ func try_jump(f: Forts) -> bool:
 	return true
 
 
+## Throw the soldier in a blast/impact direction, like a hit oil barrel.
+func knockback(push: Vector2) -> void:
+	var dir := push.normalized() if push.length() > 0.001 else Vector2(0.0, -1.0)
+	# A near-vertical hit still gets a sideways shove so the soldier visibly
+	# tumbles off rather than just popping straight up.
+	if absf(dir.x) < 0.15:
+		dir.x = randf_range(0.35, 0.8) * (1.0 if randf() < 0.5 else -1.0)
+		dir = dir.normalized()
+	vx = dir.x * KNOCKBACK_SPEED
+	vy = minf(dir.y * KNOCKBACK_SPEED, 0.0) - KNOCKBACK_LIFT
+	grounded = false
+	jet_active = false
+
+
+## Throw the soldier away from an explosion centre.
+func knockback_from(origin: Vector2) -> void:
+	knockback(center() - origin)
+
+
 ## The fortification cell the pickaxe would break right now: the solid cell
 ## (any owner) within PICK_REACH of the chest that best matches the aim
 ## direction. Returns (-1, -1) when the swing would hit nothing.
@@ -190,6 +212,21 @@ func pick_cell(f: Forts) -> Vector2i:
 func gravitate(dt: float, f: Forts) -> void:
 	var was_air := not grounded
 	grounded = false
+	# horizontal knockback with wall bounces
+	if absf(vx) > 0.01:
+		var rem_x := absf(vx) * dt
+		var dir_x := signf(vx)
+		while rem_x > 0.0:
+			var sx := minf(2.0, rem_x)
+			rem_x -= sx
+			var nx := pos.x + dir_x * sx
+			if body_free(f, nx, pos.y):
+				pos.x = nx
+			else:
+				vx = -vx * 0.35
+				if absf(vx) < 30.0:
+					vx = 0.0
+				break
 	vy += 1500.0 * dt
 	vy = minf(vy, 1200.0)
 	var rem := absf(vy) * dt
@@ -203,6 +240,10 @@ func gravitate(dt: float, f: Forts) -> void:
 				pos.y = float(int((ny + 0.1) / Forts.CELL) * Forts.CELL)
 				vy = 0.0
 				grounded = true
+				# ground friction bleeds off horizontal knockback
+				vx *= 0.7
+				if absf(vx) < 20.0:
+					vx = 0.0
 				if was_air and fast:
 					just_landed = true
 				return

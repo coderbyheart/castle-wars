@@ -915,15 +915,18 @@ func update_projectiles(dt: float) -> void:
 		for i in range(steps):
 			pr.pos += svec
 			# direct hit on a soldier?
-			var hit := false
+			var hit_fig: Figure = null
 			for f in figs:
 				if f.hit_test(pr.pos):
 					if f.player == pr.shooter and pr.pos.distance_to(pr.start) < MUZZLE_GRACE:
 						continue
-					hit = true
+					hit_fig = f as Figure
 					break
-			if hit:
+			if hit_fig != null:
 				explode_at(pr.pos, pr.blast_radius())
+				# A direct impact throws the struck soldier along the shot,
+				# even if the impact point is right next to their centre.
+				hit_fig.knockback(pr.vel)
 				pr.dead = true
 				if loser != 0:
 					projectiles.clear()
@@ -1000,6 +1003,7 @@ func explode_at(center: Vector2, radius: float) -> void:
 			var p: int = f.player
 			lives[p] = maxi(0, lives[p] - 1)
 			f.hurt_timer = 0.6
+			f.knockback_from(center)
 			sfx.play("hurt", -3.0, randf_range(0.95, 1.05))
 			if lives[p] <= 0:
 				var d: float = f.center().distance_to(center)

@@ -17,6 +17,8 @@ const PICK_CONE_COS := 0.42 # target must lie within ~65° of the aim direction
 const PICK_COST := 10.0     # move-budget spent per pickaxe swing
 const KNOCKBACK_SPEED := 280.0   # horizontal/radial launch speed from a blast (px/s)
 const KNOCKBACK_LIFT := 320.0    # extra upward launch speed from a blast (px/s)
+const HURT_DURATION := 2.0       # seconds of hit reaction
+const HURT_FLASH_COUNT := 3      # red flashes during a hit reaction
 
 var player := 1
 var display_name := ""
@@ -256,6 +258,13 @@ func gravitate(dt: float, f: Forts) -> void:
 			pos.y = ny
 
 
+func is_hurt_flashing() -> bool:
+	if hurt_timer <= 0.0:
+		return false
+	var elapsed := clampf((HURT_DURATION - hurt_timer) / HURT_DURATION, 0.0, 0.9999)
+	return int(elapsed * float(HURT_FLASH_COUNT * 2)) % 2 == 0
+
+
 func _process(dt: float) -> void:
 	if hurt_timer > 0.0:
 		hurt_timer = maxf(0.0, hurt_timer - dt)
@@ -264,20 +273,21 @@ func _process(dt: float) -> void:
 
 
 func _draw() -> void:
-	var col := shirt_color
-	if hurt_timer > 0.0 and int(hurt_timer * 20.0) % 2 == 0:
-		col = Color(1.0, 0.25, 0.22)
-	var skin := Color(0.98, 0.80, 0.62)
-	var dark := Color(0.12, 0.12, 0.16)
+	var flashing := is_hurt_flashing()
+	var hurt_col := Color(1.0, 0.25, 0.22)
+	var col := hurt_col if flashing else shirt_color
+	var skin := hurt_col if flashing else Color(0.98, 0.80, 0.62)
+	var hair_draw := hurt_col if flashing else hair_color
+	var dark := hurt_col if flashing else Color(0.12, 0.12, 0.16)
 	# legs
 	draw_rect(Rect2(-4.0, -8.0, 3.0, 8.0), dark)
 	draw_rect(Rect2(1.0, -8.0, 3.0, 8.0), dark)
 	# torso + belt
 	draw_rect(Rect2(-5.0, -18.0, 10.0, 10.0), col)
-	draw_rect(Rect2(-5.0, -10.0, 10.0, 1.0), Color(0.08, 0.08, 0.08))
+	draw_rect(Rect2(-5.0, -10.0, 10.0, 1.0), Color(0.08, 0.08, 0.08) if not flashing else hurt_col)
 	# head + hair + eye
 	draw_rect(Rect2(-4.0, -26.0, 8.0, 8.0), skin)
-	draw_rect(Rect2(-4.0, -28.0, 8.0, 3.0), hair_color)
+	draw_rect(Rect2(-4.0, -28.0, 8.0, 3.0), hair_draw)
 	var ex := 2.0 if facing > 0 else -3.0
 	draw_rect(Rect2(ex, -22.0, 2.0, 2.0), Color(0.05, 0.05, 0.08))
 	# weapon barrel, pointing along the aim direction

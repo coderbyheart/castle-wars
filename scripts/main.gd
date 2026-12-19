@@ -1002,7 +1002,7 @@ func explode_at(center: Vector2, radius: float) -> void:
 		for f in victims:
 			var p: int = f.player
 			lives[p] = maxi(0, lives[p] - 1)
-			f.hurt_timer = 0.6
+			f.hurt_timer = Figure.HURT_DURATION
 			f.knockback_from(center)
 			sfx.play("hurt", -3.0, randf_range(0.95, 1.05))
 			if lives[p] <= 0:

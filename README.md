@@ -67,10 +67,10 @@ Player 2 builds, so only Player 2 needs to look away.
   3-pixel-thick wall destroys 2 pixels on a hit and its owner survives the
   first hit, but the second hit breaks through and kills.
 - Each player has **3 lives**, shown as hearts along the top of the screen.
-  A projectile or explosion touching a soldier costs one life and throws the
-  soldier away from the blast; the player survives the first two hits and the
-  game ends on the third (the opponent wins, including when you blow yourself
-  up).
+  A projectile or explosion touching a soldier costs one life, flashes the
+  soldier red three times, and throws them away from the blast; the player
+  survives the first two hits and the game ends on the third (the opponent
+  wins, including when you blow yourself up).
 - Combat is turn based; each turn you get a small walking budget to reposition.
   Firing uses up your shot for the turn. If you have moves left afterwards you
   can keep walking and/or press `Enter` to end your turn; the turn also ends

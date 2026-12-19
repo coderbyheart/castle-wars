@@ -60,12 +60,19 @@ const SHIRT_OPTIONS := [
 ]
 
 # ----------------------------- state ----------------------------------------
+# These static values survive the scene reload used to start a new round.
 static var _next_starter := 1
+static var _next_player_sides := [0, 0, 1]   # per player: 0 = left, 1 = right
+static var _saved_names := ["", "Player 1", "Player 2"]
+static var _saved_hair := [0, 0, 0]
+static var _saved_shirt := [0, 1, 2]
+static var _has_saved_setup := false
 
 var state: State = State.HANDOFF
 var pending: State = State.BUILD
 var starting_player := 1
 var current_player := 1
+var player_sides := [0, 0, 1]
 var player_names := ["", "Player 1", "Player 2"]
 var player_hair := [0, 0, 0]
 var player_shirt := [0, 1, 2]
@@ -118,6 +125,12 @@ var previews := [null, null, null]
 
 func _ready() -> void:
 	randomize()
+	if _has_saved_setup:
+		player_names = _saved_names.duplicate()
+		player_hair = _saved_hair.duplicate()
+		player_shirt = _saved_shirt.duplicate()
+	player_sides = _next_player_sides.duplicate()
+	_next_player_sides = [0, int(player_sides[2]), int(player_sides[1])]
 	forts = Forts.new()
 	sfx = Sfx.new()
 	add_child(sfx)
@@ -386,7 +399,7 @@ func make_player_column(parent: Node, p: int) -> LineEdit:
 	parent.add_child(card)
 
 	var preview: Control = CharacterPreviewGd.new()
-	preview.setup(p, player_name(p), player_hair_color(p), player_shirt_color(p), 1 if p == 1 else -1)
+	preview.setup(p, player_name(p), player_hair_color(p), player_shirt_color(p), 1 if player_on_left(p) else -1)
 	card.add_child(preview)
 	previews[p] = preview
 
@@ -394,13 +407,15 @@ func make_player_column(parent: Node, p: int) -> LineEdit:
 	col.add_theme_constant_override("separation", 6)
 	card.add_child(col)
 	var label := Label.new()
-	label.text = "PLAYER %d NAME" % p
+	label.text = "PLAYER %d NAME — %s" % [p, "LEFT" if player_on_left(p) else "RIGHT"]
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.add_theme_font_size_override("font_size", 18)
 	label.add_theme_color_override("font_color", Forts.color_for(p))
 	col.add_child(label)
 	var edit := LineEdit.new()
 	edit.placeholder_text = "Player %d" % p
+	if _has_saved_setup:
+		edit.text = player_name(p)
 	edit.max_length = 16
 	edit.custom_minimum_size = Vector2(280.0, 42.0)
 	edit.add_theme_font_size_override("font_size", 22)
@@ -495,6 +510,10 @@ func player_name(p: int) -> String:
 	return str(player_names[p])
 
 
+func player_on_left(p: int) -> bool:
+	return int(player_sides[p]) == 0
+
+
 func player_hair_color(p: int) -> Color:
 	return HAIR_OPTIONS[int(player_hair[p])]["color"]
 
@@ -515,6 +534,10 @@ func _apply_start_options() -> void:
 		f.display_name = player_name(p)
 		f.hair_color = player_hair_color(p)
 		f.shirt_color = player_shirt_color(p)
+	_saved_names = player_names.duplicate()
+	_saved_hair = player_hair.duplicate()
+	_saved_shirt = player_shirt.duplicate()
+	_has_saved_setup = true
 
 
 func _on_name_changed(text: String, p: int) -> void:
@@ -649,9 +672,10 @@ func spawn_figures() -> void:
 		f.display_name = player_name(p)
 		f.hair_color = player_hair_color(p)
 		f.shirt_color = player_shirt_color(p)
-		f.facing = 1 if p == 1 else -1
+		var on_left := player_on_left(p)
+		f.facing = 1 if on_left else -1
 		# dead centre of each player's half, standing on the ground
-		f.pos = Vector2(screen_w() * (0.25 if p == 1 else 0.75), Forts.FLOOR_ROW * Forts.CELL)
+		f.pos = Vector2(screen_w() * (0.25 if on_left else 0.75), Forts.FLOOR_ROW * Forts.CELL)
 		f.visible = false
 		add_child(f)
 		figs.append(f)
@@ -708,12 +732,13 @@ func stamp_at(pt: Vector2, erase_mode: bool) -> void:
 	var half_w := Forts.GW / 2
 	var base := Vector2i(int(pt.x / Forts.CELL), int(pt.y / Forts.CELL))
 	var h := brush / 2
+	var on_left := player_on_left(current_player)
 	for ox in range(brush):
 		for oy in range(brush):
 			var x := base.x + ox - h
 			var y := base.y + oy - h
 			var ok := false
-			if current_player == 1:
+			if on_left:
 				ok = x >= 0 and x < half_w
 			else:
 				ok = x >= half_w and x < Forts.GW

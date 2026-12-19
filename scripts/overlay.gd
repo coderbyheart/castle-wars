@@ -24,9 +24,8 @@ func _draw() -> void:
 
 	if main.is_build():
 		# opaque curtain over the opponent's half
-		var tint_from := 0.0
-		if main.current_player == 1:
-			tint_from = w * 0.5
+		var active_left: bool = main.player_on_left(main.current_player)
+		var tint_from := w * 0.5 if active_left else 0.0
 		draw_rect(Rect2(tint_from, 0.0, w * 0.5, h), Color(0.01, 0.01, 0.04, 0.85))
 		# brush cursor
 		var cur: Vector2 = get_viewport().get_mouse_position()
@@ -35,7 +34,7 @@ func _draw() -> void:
 		var hb := b / 2
 		var origin := Vector2(bcell.x - hb, bcell.y - hb) * Forts.CELL
 		var in_half := false
-		if main.current_player == 1:
+		if active_left:
 			in_half = bcell.x >= 0 and bcell.x < Forts.GW / 2
 		else:
 			in_half = bcell.x >= Forts.GW / 2 and bcell.x < Forts.GW
@@ -159,8 +158,10 @@ func _draw_hearts(w: float) -> void:
 	var group_gap := 30.0
 	var x0 := (w - (group_w * 2.0 + group_gap)) * 0.5
 	var y0 := 10.0
-	for p in [1, 2]:
-		var gx := x0 + float(p - 1) * (group_w + group_gap)
+	var left_player: int = 1 if main.player_on_left(1) else 2
+	for slot in [0, 1]:
+		var p: int = left_player if slot == 0 else 3 - left_player
+		var gx := x0 + float(slot) * (group_w + group_gap)
 		draw_string(ThemeDB.fallback_font, Vector2(gx, y0 + 6.0 * s - 2.0), "P%d" % p, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Forts.color_for(p))
 		for i in range(3):
 			var hx := gx + label_w + float(i) * (hw + gap)

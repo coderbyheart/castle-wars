@@ -17,8 +17,9 @@ Player 2 builds, so only Player 2 needs to look away.
   do not move it, so you can build a roof over its head.
 - Players take turns painting fortifications **on their own half of the screen**
   while the opponent's half is covered by an opaque curtain and the opponent's
-  drawing and soldier are completely hidden. The starting player alternates
-  each time a new game begins.
+  drawing and soldier are completely hidden. Each new round keeps the entered
+  names and color customizations, flips the players' left/right sides, and
+  alternates the starting player.
 - While drawing, **no gravity is in effect** — pixels float freely in mid-air.
 
 ### Phase 2 — Combat

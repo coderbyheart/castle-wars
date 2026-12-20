@@ -1,7 +1,8 @@
 extends Control
 ## Circular left-hand battle control for touch play.
 ## Four wedges: left/right walk, up/down aim. Two round buttons on the
-## outer edge adjust cannon power.
+## outer edge adjust cannon power. Supports multiple simultaneous touches
+## (for example walking and using the jetpack at the same time).
 
 signal hold_changed(action: String, value: bool)
 signal drag_finished(pos: Vector2)
@@ -18,9 +19,13 @@ const PAD_SECTORS := [
 	{"a0": 135.0, "a1": 225.0, "action": "left"},
 ]
 
-var _active := ""
+# Input sources are -1 for the mouse and the touch index for finger touches.
+# Both raw screen touches and emulated mouse events are accepted; keeping
+# sources separate means a second finger is never cancelled by the first.
+var _sources := {}          # source -> action string
+var _action_counts := {}    # action string -> active source count
+var _drag_sources := {}     # source -> local press offset while dragging
 var _dragging := false
-var _drag_offset := Vector2.ZERO
 var _pad_center := Vector2.ZERO
 var _power_up_center := Vector2.ZERO
 var _power_down_center := Vector2.ZERO
@@ -60,43 +65,80 @@ func _clamp_position(pos: Vector2) -> Vector2:
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
+	var st := event as InputEventScreenTouch
+	if st != null:
+		if st.pressed:
+			if get_global_rect().has_point(st.position):
+				_press_source(st.index, st.position - global_position)
+		else:
+			_end_source(st.index)
+		return
+	var sd := event as InputEventScreenDrag
+	if sd != null:
+		_move_source(sd.index, sd.position)
+		return
 	var mb := event as InputEventMouseButton
 	if mb != null and mb.button_index == MOUSE_BUTTON_LEFT:
 		if mb.pressed:
 			if get_global_rect().has_point(mb.position):
-				var local := mb.position - global_position
-				if _handle_rect().has_point(local):
-					_release()
-					_dragging = true
-					_drag_offset = local
-					queue_redraw()
-				else:
-					_press_at(local)
-		elif _dragging:
-			_dragging = false
-			position = _clamp_position(position)
-			queue_redraw()
-			drag_finished.emit(position)
-		elif _active != "":
-			_release()
+				_press_source(-1, mb.position - global_position)
+		else:
+			_end_source(-1)
 		return
 	var mm := event as InputEventMouseMotion
-	if mm == null:
-		return
-	if _dragging:
-		position = _clamp_position(mm.position - _drag_offset)
+	if mm != null:
+		_move_source(-1, mm.position)
+
+
+func _press_source(source: int, local: Vector2) -> void:
+	if _handle_rect().has_point(local):
+		_set_source_action(source, "")
+		_drag_sources[source] = local
+		_dragging = true
 		queue_redraw()
-	elif _active != "" and _is_pad_action(_active):
-		_update_drag(mm.position - global_position)
+		return
+	if _drag_sources.has(source):
+		_drag_sources.erase(source)
+		_dragging = not _drag_sources.is_empty()
+	if local.distance_to(_power_up_center) <= POWER_RADIUS:
+		_set_source_action(source, "power_up")
+	elif local.distance_to(_power_down_center) <= POWER_RADIUS:
+		_set_source_action(source, "power_down")
+	elif local.distance_to(_pad_center) <= PAD_RADIUS:
+		var act := _sector_at(local)
+		if act != "":
+			_set_source_action(source, act)
 
 
-func _press_at(p: Vector2) -> void:
-	if p.distance_to(_power_up_center) <= POWER_RADIUS:
-		_set_active("power_up")
-	elif p.distance_to(_power_down_center) <= POWER_RADIUS:
-		_set_active("power_down")
-	elif p.distance_to(_pad_center) <= PAD_RADIUS:
-		_set_active(_sector_at(p))
+func _move_source(source: int, global_pos: Vector2) -> void:
+	if _drag_sources.has(source):
+		position = _clamp_position(global_pos - _drag_sources[source])
+		queue_redraw()
+		return
+	if not _sources.has(source):
+		return
+	var act: String = _sources[source]
+	if not _is_pad_action(act):
+		return
+	var local := global_pos - global_position
+	if local.distance_to(_pad_center) > PAD_RADIUS * 1.3:
+		return   # keep the current direction while dragging past the rim
+	var next := _sector_at(local)
+	if next != "":
+		_set_source_action(source, next)
+
+
+func _end_source(source: int) -> void:
+	if _drag_sources.has(source):
+		_drag_sources.erase(source)
+		_dragging = not _drag_sources.is_empty()
+		if not _dragging:
+			position = _clamp_position(position)
+			drag_finished.emit(position)
+		queue_redraw()
+		return
+	if _sources.has(source):
+		_set_source_action(source, "")
 
 
 func _sector_at(p: Vector2) -> String:
@@ -113,42 +155,46 @@ func _sector_at(p: Vector2) -> String:
 	return "left"
 
 
-func _update_drag(p: Vector2) -> void:
-	var d := p.distance_to(_pad_center)
-	if d > PAD_RADIUS * 1.3:
-		return   # keep the current direction while dragging past the rim
-	var act := _sector_at(p)
-	if act != "":
-		_set_active(act)
-
-
 func _is_pad_action(act: String) -> bool:
 	return act == "left" or act == "right" or act == "aim_up" or act == "aim_down"
 
 
-func _set_active(act: String) -> void:
-	if act == _active:
+func _set_source_action(source: int, new_action: String) -> void:
+	var old_action: String = str(_sources.get(source, ""))
+	if old_action == new_action:
 		return
-	if _active != "":
-		hold_changed.emit(_active, false)
-	_active = act
-	if _active != "":
-		hold_changed.emit(_active, true)
+	if old_action != "":
+		var c := int(_action_counts.get(old_action, 0)) - 1
+		if c <= 0:
+			_action_counts.erase(old_action)
+			hold_changed.emit(old_action, false)
+		else:
+			_action_counts[old_action] = c
+	if new_action == "":
+		_sources.erase(source)
+	else:
+		_sources[source] = new_action
+		var c2 := int(_action_counts.get(new_action, 0))
+		_action_counts[new_action] = c2 + 1
+		if c2 == 0:
+			hold_changed.emit(new_action, true)
 	queue_redraw()
 
 
-func _release() -> void:
-	_set_active("")
+func _is_action_active(act: String) -> bool:
+	return int(_action_counts.get(act, 0)) > 0
 
 
 func cancel() -> void:
-	if _dragging:
+	if not _drag_sources.is_empty():
+		_drag_sources.clear()
 		_dragging = false
 		drag_finished.emit(position)
-	if _active != "":
-		hold_changed.emit(_active, false)
-		_active = ""
-		queue_redraw()
+	for s in _sources.keys():
+		_set_source_action(int(s), "")
+	_sources.clear()
+	_action_counts.clear()
+	queue_redraw()
 
 
 func _draw_wedge(a0: float, a1: float, color: Color) -> void:
@@ -185,13 +231,11 @@ func _draw_handle() -> void:
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(12)
 	draw_style_box(sb, r)
-	# grip dots
 	var dot_col := Color(1.0, 1.0, 1.0, 0.9)
 	var cy := r.position.y + r.size.y * 0.5
 	for dx in [-20.0, -12.0, -4.0]:
 		for dy in [-4.0, 4.0]:
 			draw_circle(Vector2(r.position.x + 27.0 + dx, cy + dy), 1.7, dot_col)
-	# label
 	var font := ThemeDB.fallback_font
 	var label := "DRAG"
 	var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
@@ -210,15 +254,15 @@ func _draw() -> void:
 	if _pad_center == Vector2.ZERO:
 		_layout()
 
-	_draw_power_button(_power_up_center, "PWR +", _active == "power_up")
-	_draw_power_button(_power_down_center, "PWR -", _active == "power_down")
+	_draw_power_button(_power_up_center, "PWR +", _is_action_active("power_up"))
+	_draw_power_button(_power_down_center, "PWR -", _is_action_active("power_down"))
 
 	# circular directional pad
 	draw_circle(_pad_center, PAD_RADIUS + 4.0, Color(0.03, 0.05, 0.10, 0.78))
 	var base_col := Color(0.10, 0.14, 0.24, 0.94)
 	var active_col := Color(0.20, 0.55, 0.88, 0.98)
 	for s in PAD_SECTORS:
-		var active: bool = _active == s["action"]
+		var active: bool = _is_action_active(str(s["action"]))
 		_draw_wedge(deg_to_rad(float(s["a0"])), deg_to_rad(float(s["a1"])), active_col if active else base_col)
 	for boundary in [-135.0, -45.0, 45.0, 135.0]:
 		var d := Vector2(cos(deg_to_rad(boundary)), sin(deg_to_rad(boundary)))

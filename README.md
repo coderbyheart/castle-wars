@@ -118,6 +118,9 @@ on-screen keyboard):
   `DRAG` handle along their top edge. Drag the handle to reposition that
   control anywhere on screen; the positions are remembered for later turns and
   rounds.
+- **Multi-touch combat:** the left pad and right action wheel accept separate
+  touches at the same time, so you can walk or aim while holding `JETPACK`,
+  `FIRE`, or another action.
 - **Anywhere:** `FULLSCREEN` and `QUIT` sit along the top-right area.
 
 ## Build a standalone binary

@@ -1,7 +1,8 @@
 extends Control
 ## Circular right-hand battle action wheel for touch play.
 ## Five ring segments choose/trigger jump, jetpack, rocket, cannon and
-## pickaxe; the centre button fires or swings.
+## pickaxe; the centre button fires or swings. Supports multiple
+## simultaneous touches, so the jetpack can run while the left pad walks.
 
 signal weapon_chosen(index: int)
 signal jump_requested()
@@ -21,13 +22,16 @@ const SEGMENTS := [
 	{"name": "PICKAXE", "kind": "weapon", "weapon": 2},
 ]
 
+# Source ids: -1 = mouse, >= 0 = raw touch index. Each source is tracked
+# independently so releasing one finger never cancels another.
+var _sources := {}          # source -> {"kind", "seg", "weapon", "key"}
+var _active_counts := {}    # key -> active source count
+var _drag_sources := {}     # source -> local press offset while dragging
+var _dragging := false
 var _selected_weapon := 0
-var _pressed_kind := ""
 var _jet_active := false
 var _fire_active := false
 var _jump_active := false
-var _dragging := false
-var _drag_offset := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -51,64 +55,133 @@ func _clamp_position(pos: Vector2) -> Vector2:
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
+	var st := event as InputEventScreenTouch
+	if st != null:
+		if st.pressed:
+			if get_global_rect().has_point(st.position):
+				_press_source(st.index, st.position - global_position)
+		else:
+			_end_source(st.index)
+		return
+	var sd := event as InputEventScreenDrag
+	if sd != null:
+		_move_source(sd.index, sd.position)
+		return
 	var mb := event as InputEventMouseButton
 	if mb != null and mb.button_index == MOUSE_BUTTON_LEFT:
 		if mb.pressed:
 			if get_global_rect().has_point(mb.position):
-				var local := mb.position - global_position
-				if _handle_rect().has_point(local):
-					if _pressed_kind != "":
-						_release()
-					_dragging = true
-					_drag_offset = local
-					queue_redraw()
-				else:
-					_press_at(local)
-		elif _dragging:
-			_dragging = false
-			position = _clamp_position(position)
-			queue_redraw()
-			drag_finished.emit(position)
-		elif _pressed_kind != "":
-			_release()
+				_press_source(-1, mb.position - global_position)
+		else:
+			_end_source(-1)
 		return
 	var mm := event as InputEventMouseMotion
-	if mm != null and _dragging:
-		position = _clamp_position(mm.position - _drag_offset)
-		queue_redraw()
+	if mm != null:
+		_move_source(-1, mm.position)
 
 
-func _press_at(p: Vector2) -> void:
+func _action_at(local: Vector2) -> Dictionary:
 	var c := size * 0.5
-	var v := p - c
+	var v := local - c
 	var d := v.length()
 	if d <= INNER_RADIUS:
-		_pressed_kind = "fire"
-		_fire_active = true
-		fire_down.emit()
+		return {"kind": "fire", "seg": -1, "weapon": -1, "key": "fire"}
+	if d > OUTER_RADIUS:
+		return {}
+	var idx := _segment_at(v.angle())
+	var seg: Dictionary = SEGMENTS[idx]
+	var kind := str(seg["kind"])
+	if kind == "weapon":
+		var w := int(seg["weapon"])
+		return {"kind": "weapon", "seg": idx, "weapon": w, "key": "weapon_%d" % w}
+	return {"kind": kind, "seg": idx, "weapon": -1, "key": kind}
+
+
+func _press_source(source: int, local: Vector2) -> void:
+	if _handle_rect().has_point(local):
+		_remove_source_action(source)
+		_drag_sources[source] = local
+		_dragging = true
 		queue_redraw()
 		return
-	if d > OUTER_RADIUS:
+	if _drag_sources.has(source):
+		_drag_sources.erase(source)
+		_dragging = not _drag_sources.is_empty()
+	var info := _action_at(local)
+	if info.is_empty():
+		_remove_source_action(source)
+	else:
+		_set_source_action(source, info)
+
+
+func _move_source(source: int, global_pos: Vector2) -> void:
+	if _drag_sources.has(source):
+		position = _clamp_position(global_pos - _drag_sources[source])
+		queue_redraw()
+
+
+func _end_source(source: int) -> void:
+	if _drag_sources.has(source):
+		_drag_sources.erase(source)
+		_dragging = not _drag_sources.is_empty()
+		if not _dragging:
+			position = _clamp_position(position)
+			drag_finished.emit(position)
+		queue_redraw()
 		return
-	var seg: Dictionary = SEGMENTS[_segment_at(v.angle())]
-	match str(seg["kind"]):
-		"jump":
-			_pressed_kind = "jump"
-			_jump_active = true
-			jump_requested.emit()
+	_remove_source_action(source)
+
+
+func _set_source_action(source: int, info: Dictionary) -> void:
+	var new_key := str(info.get("key", ""))
+	if _sources.has(source) and str(_sources[source]["key"]) == new_key:
+		return
+	if _sources.has(source):
+		_remove_source_action(source)
+	if info.is_empty():
+		return
+	_sources[source] = info
+	var c := int(_active_counts.get(new_key, 0))
+	_active_counts[new_key] = c + 1
+	if c == 0:
+		_on_action_pressed(info)
+	queue_redraw()
+
+
+func _remove_source_action(source: int) -> void:
+	if not _sources.has(source):
+		return
+	var info: Dictionary = _sources[source]
+	_sources.erase(source)
+	var key := str(info["key"])
+	var c := int(_active_counts.get(key, 0)) - 1
+	if c <= 0:
+		_active_counts.erase(key)
+		_on_action_released(info)
+	else:
+		_active_counts[key] = c
+	queue_redraw()
+
+
+func _on_action_pressed(info: Dictionary) -> void:
+	match str(info["kind"]):
+		"fire":
+			_fire_active = true
+			fire_down.emit()
 		"jet":
-			_pressed_kind = "jet"
 			_jet_active = true
 			jet_changed.emit(true)
+		"jump":
+			_jump_active = true
+			jump_requested.emit()
 		"weapon":
-			_pressed_kind = "weapon"
-			_selected_weapon = int(seg["weapon"])
+			_selected_weapon = int(info["weapon"])
 			weapon_chosen.emit(_selected_weapon)
 	queue_redraw()
 
 
-func _release() -> void:
-	match _pressed_kind:
+func _on_action_released(info: Dictionary) -> void:
+	match str(info["kind"]):
 		"fire":
 			_fire_active = false
 			fire_up.emit()
@@ -117,25 +190,23 @@ func _release() -> void:
 			jet_changed.emit(false)
 		"jump":
 			_jump_active = false
-	_pressed_kind = ""
+		"weapon":
+			pass
 	queue_redraw()
 
 
 func cancel() -> void:
-	if _dragging:
+	if not _drag_sources.is_empty():
+		_drag_sources.clear()
 		_dragging = false
 		drag_finished.emit(position)
-	if _pressed_kind == "":
-		queue_redraw()
-		return
-	if _pressed_kind == "jet":
-		_jet_active = false
-		jet_changed.emit(false)
-	elif _pressed_kind == "fire":
-		_fire_active = false
-		fire_up.emit()
+	for s in _sources.keys():
+		_remove_source_action(int(s))
+	_sources.clear()
+	_active_counts.clear()
+	_fire_active = false
+	_jet_active = false
 	_jump_active = false
-	_pressed_kind = ""
 	queue_redraw()
 
 

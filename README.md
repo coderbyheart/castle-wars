@@ -83,16 +83,42 @@ Player 2 builds, so only Player 2 needs to look away.
 2. Open this folder as a project (*Project → Open* / *Import*).
 3. Press **F5**.
 
-Window is 1280×720 and scales to the full screen at launch (F11 / Alt+Enter
-toggles windowed mode). On the start screen you can click each player's name
-field (or press `Tab` to move through both players' name, hair color, and
-T-shirt color fields). With a color field focused, use `Up`/`Down` (or the
-mouse wheel) to pick one of five hair colors and six T-shirt colors. Each
-player column shows a live character preview with their name above it. Blank
-name fields fall back to “Player 1” and “Player 2”. Names are used in turn
-prompts, the HUD, soldier labels, and the winner screen. Grid constants live in
-`scripts/forts.gd` (`CELL`, `GW`, `GH`, `FLOOR_ROW`) — keep `GW * CELL` = window
-width.
+Window is 1280×720 and scales to the full screen at launch (F11 / Alt+Enter,
+or the on-screen `FULLSCREEN` button, toggles windowed mode). On the start
+screen you can tap/click each player's name field (or press `Tab` to move
+through both players' name, hair color, and T-shirt color fields). Use the ◀/▶
+buttons on each color selector, `Up`/`Down`, or the mouse wheel to pick one of
+five hair colors and six T-shirt colors. Each player column shows a live
+character preview with their name above it. Blank name fields fall back to
+“Player 1” and “Player 2”. Tap `START BUILDING` (or press `Enter`) to begin.
+Names are used in turn prompts, the HUD, soldier labels, and the winner screen.
+Grid constants live in `scripts/forts.gd` (`CELL`, `GW`, `GH`, `FLOOR_ROW`) —
+keep `GW * CELL` = window width.
+
+### Touch / Android tablet play
+
+Every game action has a large visual button on screen, so the game can be
+played entirely by touch on an Android tablet (only the name fields use the
+on-screen keyboard):
+
+- **Start / handoff / game over:** `START BUILDING`, `CONTINUE` / `START BATTLE`,
+  and `PLAY AGAIN` buttons.
+- **Building:** drag on your half to paint. The circular brush wheel on the
+  left selects `1x1` / `2x2` / `3x3`, and the circular tool wheel on the right
+  selects `PAINT` or `ERASE` mode. Tap `DONE` in the top-right corner to hand
+  over.
+- **Combat:** a circular pad on the left controls movement: hold its left/right
+  wedges to walk and its up/down wedges to aim. Two round outer buttons,
+  `PWR -` / `PWR +`, control cannon power. The circular action wheel on the
+  right has five segments — `JUMP` (tap), `JETPACK` (hold), `ROCKET`, `CANNON`,
+  and `PICKAXE` (tap to select) — with a central `FIRE` button (hold to charge
+  and fire; it becomes `SWING` for the pickaxe). `END TURN` is in the top-right
+  corner.
+- **Moving controls:** both build wheels and both combat controls have a
+  `DRAG` handle along their top edge. Drag the handle to reposition that
+  control anywhere on screen; the positions are remembered for later turns and
+  rounds.
+- **Anywhere:** `FULLSCREEN` and `QUIT` sit along the top-right area.
 
 ## Build a standalone binary
 
@@ -139,29 +165,30 @@ Source: GitHub Actions*.
 
 ## Controls
 
-### Building (mouse)
+### Building (mouse, touch, or circular wheels)
 | Input | Action |
 |---|---|
-| Left mouse | paint pixels (spends budget) |
-| Right mouse | erase own pixels (refunds budget; max 25 pixels erased per player) |
-| `1` / `2` / `3` | brush size (1×1 / 2×2 / 3×3) |
-| `Enter` | finish your drawing, hand over |
+| Drag (left mouse / finger) | paint pixels (spends budget) |
+| Right mouse, or the right tool wheel's `ERASE` segment + drag | erase own pixels (refunds budget; max 25 pixels erased per player) |
+| The right tool wheel's `PAINT` segment | switch back from erasing to painting |
+| `1` / `2` / `3`, or the left brush wheel's `1x1` / `2x2` / `3x3` segments | brush size (1×1 / 2×2 / 3×3) |
+| `Enter` or the top-right `DONE` button | finish your drawing, hand over |
 
-### Combat (keyboard, hotseat — active player uses the keys)
+### Combat (keyboard or touch wheel/pad, hotseat — active player uses the controls)
 | Input | Action |
 |---|---|
-| `A` / `D` (or arrows) | turn to face that way (free, even with no moves left), then walk while held (limited per turn, auto-climbs 1-cell steps) |
-| `Shift` | **jump** (~6 cells high — hop out of your fort, over walls) |
-| `J` (hold) | **jetpack** — fly upward for up to 4 seconds of fuel per turn (red vertical gauge while in use) |
-| `W` / `S` (or arrows) | aim up / down (including below horizontal) |
-| `Q` / `E` | increase / decrease power (cannonball) |
-| `1` | select rocket |
-| `2` | select cannon |
-| `3` | select pickaxe (aim with W/S, swing with Space instantly — no countdown; 1 block / 10 moves per swing) |
-| `Space` (hold 0.7 s) | charge and fire the selected rocket/cannon (countdown and progress bar above the soldier); the pickaxe swings instantly |
-| `Enter` | end your turn (if you have not fired yet, asks for confirmation with a 1 s lockout before a second `Enter` confirms) |
-| `F11` (or Alt+Enter) | toggle fullscreen |
-| `Esc` | quit game, `Enter` on the end screen restarts |
+| `A` / `D` (or arrows), or hold the left pad's left/right wedges | turn to face that way (free, even with no moves left), then walk while held (limited per turn, auto-climbs 1-cell steps) |
+| `Shift` or the action wheel's `JUMP` segment | **jump** (~6 cells high — hop out of your fort, over walls) |
+| `J` (hold) or hold the `JETPACK` segment | **jetpack** — fly upward for up to 4 seconds of fuel per turn (red vertical gauge while in use) |
+| `W` / `S` (or arrows), or hold the left pad's up/down wedges | aim up / down (including below horizontal) |
+| `Q` / `E`, or hold the outer `PWR +` / `PWR -` buttons | increase / decrease power (cannonball) |
+| `1` or the `ROCKET` segment | select rocket |
+| `2` or the `CANNON` segment | select cannon |
+| `3` or the `PICKAXE` segment | select pickaxe (aim with W/S, tap the centre `SWING` button / press Space instantly — no countdown; 1 block / 10 moves per swing) |
+| `Space` (hold 0.7 s) or hold the centre `FIRE` button | charge and fire the selected rocket/cannon (countdown and progress bar above the soldier); the pickaxe swings instantly |
+| `Enter` or the top-right `END TURN` button | end your turn (if you have not fired yet, asks for confirmation with a 1 s lockout before a second press confirms) |
+| `F11` (or Alt+Enter) or `FULLSCREEN` button | toggle fullscreen |
+| `Esc` or `QUIT` button | quit game; `Enter` / `PLAY AGAIN` on the end screen restarts |
 
 ## Tuning
 

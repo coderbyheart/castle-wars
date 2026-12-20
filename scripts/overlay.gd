@@ -29,21 +29,22 @@ func _draw() -> void:
 		draw_rect(Rect2(tint_from, 0.0, w * 0.5, h), Color(0.01, 0.01, 0.04, 0.85))
 		# brush cursor
 		var cur: Vector2 = get_viewport().get_mouse_position()
-		var bcell := Vector2i(int(cur.x / Forts.CELL), int(cur.y / Forts.CELL))
-		var b: int = main.brush
-		var hb := b / 2
-		var origin := Vector2(bcell.x - hb, bcell.y - hb) * Forts.CELL
-		var in_half := false
-		if active_left:
-			in_half = bcell.x >= 0 and bcell.x < Forts.GW / 2
-		else:
-			in_half = bcell.x >= Forts.GW / 2 and bcell.x < Forts.GW
-		var erasing := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-		var can_paint: bool = int(main.budgets[main.current_player]) >= 1
-		var can_erase: bool = int(main.undos_left[main.current_player]) > 0
-		var good: bool = in_half and bcell.y < Forts.FLOOR_ROW and (can_erase if erasing else can_paint)
-		var ccol := Color(1.0, 1.0, 1.0, 0.75) if good else Color(1.0, 0.25, 0.25, 0.8)
-		draw_rect(Rect2(origin.x, origin.y, b * Forts.CELL, b * Forts.CELL), ccol, false, 2.0)
+		if not main.pointer_over_ui(cur):
+			var bcell := Vector2i(int(cur.x / Forts.CELL), int(cur.y / Forts.CELL))
+			var b: int = main.brush
+			var hb := b / 2
+			var origin := Vector2(bcell.x - hb, bcell.y - hb) * Forts.CELL
+			var in_half := false
+			if active_left:
+				in_half = bcell.x >= 0 and bcell.x < Forts.GW / 2
+			else:
+				in_half = bcell.x >= Forts.GW / 2 and bcell.x < Forts.GW
+			var erasing := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or bool(main.build_erase)
+			var can_paint: bool = int(main.budgets[main.current_player]) >= 1
+			var can_erase: bool = int(main.undos_left[main.current_player]) > 0
+			var good: bool = in_half and bcell.y < Forts.FLOOR_ROW and (can_erase if erasing else can_paint)
+			var ccol := Color(1.0, 1.0, 1.0, 0.75) if good else Color(1.0, 0.25, 0.25, 0.8)
+			draw_rect(Rect2(origin.x, origin.y, b * Forts.CELL, b * Forts.CELL), ccol, false, 2.0)
 
 	if main.is_combat():
 		var f = main.figs[main.current_player - 1]

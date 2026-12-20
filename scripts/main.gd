@@ -13,6 +13,9 @@ extends Node2D
 const OverlayGd := preload("res://scripts/overlay.gd")
 const ColorChoiceGd := preload("res://scripts/color_choice.gd")
 const CharacterPreviewGd := preload("res://scripts/character_preview.gd")
+const BattleMovePadGd := preload("res://scripts/battle_move_pad.gd")
+const BattleActionWheelGd := preload("res://scripts/battle_action_wheel.gd")
+const BuildWheelGd := preload("res://scripts/build_wheel.gd")
 
 enum State { HANDOFF, BUILD, COMBAT, FLYING, GAMEOVER }
 
@@ -67,6 +70,10 @@ static var _saved_names := ["", "Player 1", "Player 2"]
 static var _saved_hair := [0, 0, 0]
 static var _saved_shirt := [0, 1, 2]
 static var _has_saved_setup := false
+static var _saved_pad_position := Vector2(-1.0, -1.0)
+static var _saved_wheel_position := Vector2(-1.0, -1.0)
+static var _saved_brush_wheel_position := Vector2(-1.0, -1.0)
+static var _saved_tool_wheel_position := Vector2(-1.0, -1.0)
 
 var state: State = State.HANDOFF
 var pending: State = State.BUILD
@@ -81,6 +88,7 @@ var budgets := [0, BUILD_BUDGET, BUILD_BUDGET]   # index 1 = player one, 2 = pla
 var undos_left := [0, UNDO_LIMIT, UNDO_LIMIT]    # remaining erase/undo pixels per player
 var lives := [0, START_LIVES, START_LIVES]       # hits remaining (shown as hearts)
 var brush := 1                    # brush size in cells (1/2/3), cost = size^2
+var build_erase := false          # on-screen erase toggle for touch play
 var forts: Forts
 var sfx: Sfx
 var figs: Array = []
@@ -121,6 +129,30 @@ var p2_name_edit: LineEdit
 var hair_choices := [null, null, null]
 var shirt_choices := [null, null, null]
 var previews := [null, null, null]
+var ui_controls: CanvasLayer
+var build_controls: Control
+var combat_controls: Control
+var brush_wheel = null
+var tool_wheel = null
+var move_pad = null
+var action_wheel = null
+var ui_top_controls: HBoxContainer
+var done_btn: Button
+var end_turn_btn: Button
+var fullscreen_btn: Button
+var quit_btn: Button
+var ui_continue_btn: Button
+var start_btn: Button
+var _ui_blockers: Array[Control] = []
+# held on-screen combat controls (filled by button_down / button_up)
+var hold_left := false
+var hold_right := false
+var hold_aim_up := false
+var hold_aim_down := false
+var hold_power_up := false
+var hold_power_down := false
+var hold_jet := false
+var hold_fire := false
 
 
 func _ready() -> void:
@@ -157,12 +189,12 @@ func _ready() -> void:
 	_next_starter = 3 - starting_player   # alternate the starter next game
 	current_player = starting_player
 	start_info.text = (
-		"PLAYER %d — grab the mouse and paint your fort first.\n" % starting_player +
+		"PLAYER %d — paint your fort (drag with mouse or finger) first.\n" % starting_player +
 		"PLAYER %d — look away from the screen now!\n\n" % (3 - starting_player) +
 		"Each player has 100 pixel-units.\n" +
 		"Your soldier stands at the centre of your half —\n" +
 		"build the fort around it (blocks painted on it lift it up).\n\n" +
-		"F11 / Alt+Enter toggles fullscreen."
+		"F11 / Alt+Enter or FULLSCREEN toggles fullscreen."
 	)
 	var version := str(ProjectSettings.get_setting("application/config/version", "dev"))
 	start_title.text = "PIXEL BLASTER v%s" % version
@@ -335,7 +367,7 @@ func build_ui() -> void:
 	add_child(ui_hud)
 	hud_title = make_label(ui_hud, 12.0, 8.0, 26)
 	hud_info = make_label(ui_hud, 12.0, 44.0, 18)
-	hud_help = make_label(ui_hud, 12.0, 688.0, 16)
+	hud_help = make_label(ui_hud, 12.0, 70.0, 14)
 	hud_confirm = make_label(ui_hud, 0.0, 648.0, 18)
 	hud_confirm.custom_minimum_size = Vector2(screen_w(), 24.0)
 	hud_confirm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -357,6 +389,7 @@ func build_ui() -> void:
 	ui_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 	build_start_screen()
+	build_touch_controls()
 
 
 func build_start_screen() -> void:
@@ -386,10 +419,15 @@ func build_start_screen() -> void:
 	p1_name_edit = make_player_column(names_row, 1)
 	p2_name_edit = make_player_column(names_row, 2)
 
+	start_btn = make_ui_button("START BUILDING", Vector2(320.0, 62.0), 24)
+	start_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	start_btn.pressed.connect(_on_start_pressed)
+	ui_start.add_child(start_btn)
+
 	var hint := Label.new()
-	hint.text = "[ENTER] start building    (Tab selects fields; Up/Down changes colors)"
+	hint.text = "[ENTER] / START BUILDING    (Tab selects fields; arrows or Up/Down change colors)"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 22)
+	hint.add_theme_font_size_override("font_size", 18)
 	ui_start.add_child(hint)
 
 
@@ -438,6 +476,316 @@ func make_player_column(parent: Node, p: int) -> LineEdit:
 	return edit
 
 
+func make_ui_button(text: String, min_size: Vector2, font_size: int = 18) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = min_size
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.add_theme_font_size_override("font_size", font_size)
+	b.add_theme_color_override("font_color", Color(0.95, 0.96, 1.0))
+	b.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	b.add_theme_color_override("font_pressed_color", Color(1.0, 1.0, 1.0))
+	b.add_theme_color_override("font_focus_color", Color(1.0, 1.0, 1.0))
+	b.add_theme_color_override("font_disabled_color", Color(0.55, 0.57, 0.64))
+	b.add_theme_stylebox_override("normal", make_button_style(Color(0.10, 0.13, 0.22, 0.95), Color(0.32, 0.38, 0.55, 0.95)))
+	b.add_theme_stylebox_override("hover", make_button_style(Color(0.15, 0.19, 0.31, 0.98), Color(0.48, 0.58, 0.82, 1.0)))
+	b.add_theme_stylebox_override("pressed", make_button_style(Color(0.20, 0.48, 0.78, 0.98), Color(0.78, 0.92, 1.0, 1.0)))
+	b.add_theme_stylebox_override("hover_pressed", make_button_style(Color(0.24, 0.54, 0.86, 0.98), Color(0.85, 0.95, 1.0, 1.0)))
+	b.add_theme_stylebox_override("disabled", make_button_style(Color(0.08, 0.09, 0.14, 0.75), Color(0.22, 0.25, 0.34, 0.75)))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	_ui_blockers.append(b)
+	return b
+
+
+func make_button_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	sb.content_margin_left = 5.0
+	sb.content_margin_right = 5.0
+	sb.content_margin_top = 2.0
+	sb.content_margin_bottom = 2.0
+	return sb
+
+
+func make_control_spacer(width: float) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(width, 1.0)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
+
+
+func build_touch_controls() -> void:
+	ui_controls = CanvasLayer.new()
+	ui_controls.layer = 30
+	add_child(ui_controls)
+
+	# --- build controls -----------------------------------------------------
+	build_controls = Control.new()
+	build_controls.position = Vector2.ZERO
+	build_controls.size = Vector2(screen_w(), screen_h())
+	build_controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	build_controls.visible = false
+	ui_controls.add_child(build_controls)
+
+	brush_wheel = BuildWheelGd.new()
+	brush_wheel.position = _saved_brush_wheel_position if _saved_brush_wheel_position.x >= 0.0 else Vector2(12.0, 470.0)
+	brush_wheel.size = Vector2(236.0, 236.0)
+	brush_wheel.setup("brush", [
+		{"label": "1x1", "value": 1},
+		{"label": "2x2", "value": 2},
+		{"label": "3x3", "value": 3},
+	], brush)
+	brush_wheel.value_chosen.connect(_on_brush_wheel_chosen)
+	brush_wheel.drag_finished.connect(_on_brush_wheel_moved)
+	build_controls.add_child(brush_wheel)
+	_ui_blockers.append(brush_wheel)
+
+	tool_wheel = BuildWheelGd.new()
+	tool_wheel.position = _saved_tool_wheel_position if _saved_tool_wheel_position.x >= 0.0 else Vector2(screen_w() - 248.0, 470.0)
+	tool_wheel.size = Vector2(236.0, 236.0)
+	tool_wheel.setup("tool", [
+		{"label": "PAINT", "value": 0},
+		{"label": "ERASE", "value": 1},
+	], 0)
+	tool_wheel.value_chosen.connect(_on_tool_wheel_chosen)
+	tool_wheel.drag_finished.connect(_on_tool_wheel_moved)
+	build_controls.add_child(tool_wheel)
+	_ui_blockers.append(tool_wheel)
+
+	# Done sits in the top-right corner during building.
+	done_btn = make_ui_button("DONE", Vector2(164.0, 42.0), 18)
+	done_btn.position = Vector2(screen_w() - 176.0, 8.0)
+	done_btn.pressed.connect(_on_done_pressed)
+	done_btn.visible = false
+	ui_controls.add_child(done_btn)
+
+	# --- combat controls ----------------------------------------------------
+	combat_controls = Control.new()
+	combat_controls.position = Vector2.ZERO
+	combat_controls.size = Vector2(screen_w(), screen_h())
+	combat_controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	combat_controls.visible = false
+	ui_controls.add_child(combat_controls)
+
+	move_pad = BattleMovePadGd.new()
+	move_pad.position = _saved_pad_position if _saved_pad_position.x >= 0.0 else Vector2(6.0, 464.0)
+	move_pad.size = Vector2(292.0, 248.0)
+	move_pad.hold_changed.connect(_on_hold_changed)
+	move_pad.drag_finished.connect(_on_move_pad_moved)
+	combat_controls.add_child(move_pad)
+
+	action_wheel = BattleActionWheelGd.new()
+	action_wheel.position = _saved_wheel_position if _saved_wheel_position.x >= 0.0 else Vector2(screen_w() - 250.0, 464.0)
+	action_wheel.size = Vector2(244.0, 244.0)
+	action_wheel.weapon_chosen.connect(_select_weapon)
+	action_wheel.jump_requested.connect(_on_jump_pressed)
+	action_wheel.jet_changed.connect(_on_jet_changed)
+	action_wheel.fire_down.connect(_on_fire_down)
+	action_wheel.fire_up.connect(_on_fire_up)
+	action_wheel.drag_finished.connect(_on_action_wheel_moved)
+	combat_controls.add_child(action_wheel)
+
+	# End turn sits in the top-right corner during battle.
+	end_turn_btn = make_ui_button("END TURN", Vector2(164.0, 42.0), 18)
+	end_turn_btn.position = Vector2(screen_w() - 176.0, 8.0)
+	end_turn_btn.pressed.connect(_on_end_turn_pressed)
+	end_turn_btn.visible = false
+	ui_controls.add_child(end_turn_btn)
+
+	# --- always-available utility buttons (top right) -----------------------
+	ui_top_controls = HBoxContainer.new()
+	ui_top_controls.position = Vector2(screen_w() - 396.0, 8.0)
+	ui_top_controls.add_theme_constant_override("separation", 8)
+	ui_controls.add_child(ui_top_controls)
+
+	fullscreen_btn = make_ui_button("FULLSCREEN", Vector2(128.0, 34.0), 13)
+	fullscreen_btn.pressed.connect(_toggle_fullscreen)
+	ui_top_controls.add_child(fullscreen_btn)
+	quit_btn = make_ui_button("QUIT", Vector2(72.0, 34.0), 13)
+	quit_btn.pressed.connect(get_tree().quit)
+	ui_top_controls.add_child(quit_btn)
+
+	# --- continue / game-over action button --------------------------------
+	ui_continue_btn = make_ui_button("CONTINUE", Vector2(340.0, 68.0), 26)
+	ui_continue_btn.position = Vector2((screen_w() - 340.0) * 0.5, 540.0)
+	ui_continue_btn.visible = false
+	ui_continue_btn.pressed.connect(_on_continue_pressed)
+	ui_overlay.add_child(ui_continue_btn)
+
+
+func _set_build_erase(erase: bool) -> void:
+	build_erase = erase
+	if tool_wheel != null:
+		tool_wheel.set_selected_value(1 if erase else 0)
+
+
+func _select_brush(size: int) -> void:
+	brush = size
+	if brush_wheel != null:
+		brush_wheel.set_selected_value(size)
+	sfx.play("brush", -10.0)
+
+
+func _on_brush_wheel_chosen(value: int) -> void:
+	if state != State.BUILD or value < 1 or value > 3:
+		return
+	_select_brush(value)
+
+
+func _on_tool_wheel_chosen(value: int) -> void:
+	if state != State.BUILD:
+		return
+	_set_build_erase(value == 1)
+
+
+func _on_brush_wheel_moved(pos: Vector2) -> void:
+	_saved_brush_wheel_position = pos
+
+
+func _on_tool_wheel_moved(pos: Vector2) -> void:
+	_saved_tool_wheel_position = pos
+
+
+func _select_weapon(index: int) -> void:
+	if state != State.COMBAT:
+		return
+	_dismiss_end_confirm()
+	figs[current_player - 1].weapon = index
+	_fire_hold = 0.0
+	sfx.play("weapon", -10.0)
+	_sync_weapon_buttons()
+
+
+func _sync_weapon_buttons() -> void:
+	if action_wheel == null or figs.is_empty() or current_player < 1 or current_player > 2:
+		return
+	var w: int = figs[current_player - 1].weapon
+	action_wheel.set_selected_weapon(w)
+
+
+func _on_jet_changed(held: bool) -> void:
+	_on_hold_changed("jet", held)
+
+
+func _on_move_pad_moved(pos: Vector2) -> void:
+	_saved_pad_position = pos
+
+
+func _on_action_wheel_moved(pos: Vector2) -> void:
+	_saved_wheel_position = pos
+
+
+func _on_hold_changed(key: String, value: bool) -> void:
+	if state != State.COMBAT and value:
+		return
+	if value and state == State.COMBAT:
+		_dismiss_end_confirm()
+		if key == "left" or key == "right":
+			_move_lock = false   # a fresh on-screen press is never a stale held key
+		elif key == "jet":
+			_jet_lock = false
+	match key:
+		"left":
+			hold_left = value
+		"right":
+			hold_right = value
+		"aim_up":
+			hold_aim_up = value
+		"aim_down":
+			hold_aim_down = value
+		"power_up":
+			hold_power_up = value
+		"power_down":
+			hold_power_down = value
+		"jet":
+			hold_jet = value
+
+
+func _on_fire_down() -> void:
+	if state != State.COMBAT:
+		return
+	_dismiss_end_confirm()
+	_fire_lock = false   # a fresh on-screen press is never a stale held key
+	hold_fire = true
+	if figs[current_player - 1].weapon == 2:
+		fire()
+
+
+func _on_fire_up() -> void:
+	hold_fire = false
+
+
+func _on_jump_pressed() -> void:
+	if state != State.COMBAT:
+		return
+	_dismiss_end_confirm()
+	figs[current_player - 1].try_jump(forts)
+
+
+func _on_end_turn_pressed() -> void:
+	if state != State.COMBAT:
+		return
+	_try_end_turn()
+
+
+func _on_done_pressed() -> void:
+	if state == State.BUILD and enter_lock <= 0.0:
+		finish_build()
+
+
+func _on_start_pressed() -> void:
+	if _on_start_screen and state == State.HANDOFF and enter_lock <= 0.0:
+		leave_handoff()
+
+
+func _on_continue_pressed() -> void:
+	if enter_lock > 0.0:
+		return
+	if state == State.GAMEOVER:
+		get_tree().reload_current_scene()
+	elif state == State.HANDOFF:
+		leave_handoff()
+
+
+func clear_touch_holds() -> void:
+	hold_left = false
+	hold_right = false
+	hold_aim_up = false
+	hold_aim_down = false
+	hold_power_up = false
+	hold_power_down = false
+	hold_jet = false
+	hold_fire = false
+
+
+func show_phase_controls(phase: String) -> void:
+	build_controls.visible = phase == "build"
+	combat_controls.visible = phase == "combat"
+	end_turn_btn.visible = phase == "combat"
+	done_btn.visible = phase == "build"
+	if brush_wheel != null:
+		brush_wheel.cancel()
+	if tool_wheel != null:
+		tool_wheel.cancel()
+	if move_pad != null:
+		move_pad.cancel()
+	if action_wheel != null:
+		action_wheel.cancel()
+	if phase != "combat":
+		clear_touch_holds()
+
+
+func pointer_over_ui(pt: Vector2) -> bool:
+	for c in _ui_blockers:
+		if is_instance_valid(c) and c.is_visible_in_tree() and c.get_global_rect().has_point(pt):
+			return true
+	return false
+
+
 func make_label(parent: Node, x: float, y: float, px: int) -> Label:
 	var l := Label.new()
 	l.position = Vector2(x, y)
@@ -453,7 +801,7 @@ func update_hud() -> void:
 			hud_title.text = "BUILDING — %s" % player_name(current_player)
 			hud_title.add_theme_color_override("font_color", Forts.color_for(current_player))
 			hud_info.text = "pixels left: %d    undo left: %d    brush: %dx%d (1 unit per pixel)" % [budgets[current_player], undos_left[current_player], brush, brush]
-			hud_help.text = "left mouse: paint    right mouse: erase (max %d)    keys 1/2/3: brush size    ENTER: done" % UNDO_LIMIT
+			hud_help.text = "drag on your half to draw    left wheel: brush size    right wheel: PAINT/ERASE (erase max %d)    DONE top right" % UNDO_LIMIT
 		State.COMBAT:
 			var f: Figure = figs[current_player - 1]
 			hud_title.text = "BATTLE — %s" % player_name(current_player)
@@ -464,12 +812,16 @@ func update_hud() -> void:
 			elif f.weapon == 2:
 				wname = "PICKAXE (10 moves/swing)"
 			hud_info.text = "angle %d    power %d    weapon: %s    moves left: %d" % [int(f.aim), int(f.power), wname, int(f.moves_left)]
-			hud_help.text = "A/D move    W/S aim    Q/E power    1 rocket    2 cannon    3 pickaxe    SHIFT jump    J jetpack    hold SPACE fire/use    ENTER end turn"
+			hud_help.text = "Left circle: move/aim + outer power buttons    Right wheel: actions + FIRE/SWING    END TURN top right"
 			if _end_confirm_timer >= 0.0:
 				if _end_confirm_timer > 0.0:
-					hud_confirm.text = "END TURN WITHOUT FIRING?    wait %.1f s    (ENTER)" % _end_confirm_timer
+					hud_confirm.text = "END TURN WITHOUT FIRING?    wait %.1f s" % _end_confirm_timer
 				else:
-					hud_confirm.text = "END TURN WITHOUT FIRING?    press ENTER again to confirm"
+					hud_confirm.text = "END TURN WITHOUT FIRING?    press END TURN / ENTER again to confirm"
+					if end_turn_btn != null:
+						end_turn_btn.text = "CONFIRM?"
+			if end_turn_btn != null and end_turn_btn.text == "CONFIRM?" and _end_confirm_timer < 0.0:
+				end_turn_btn.text = "END TURN"
 		State.FLYING:
 			hud_title.text = "INCOMING..." if not projectiles.is_empty() else "TURN OVER..."
 			hud_info.text = ""
@@ -496,7 +848,13 @@ func enter_handoff(text: String, next: State, show_start := false) -> void:
 	ui_dim.color = Color(0.02, 0.02, 0.05, 0.92)
 	ui_start.visible = show_start
 	ui_text.visible = not show_start
+	ui_text.position = Vector2(140.0, 120.0)
 	ui_text.text = "" if show_start else text
+	if ui_continue_btn != null:
+		ui_continue_btn.visible = not show_start
+		ui_continue_btn.text = "START BATTLE" if next == State.COMBAT else "CONTINUE"
+	if build_controls != null:
+		show_phase_controls("")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	for f in figs:
 		f.visible = false   # no soldier leaks during handoffs
@@ -572,8 +930,15 @@ func leave_handoff() -> void:
 	ui_overlay.visible = false
 	ui_start.visible = false
 	ui_text.visible = true
+	if ui_continue_btn != null:
+		ui_continue_btn.visible = false
 	p1_name_edit.release_focus()
 	p2_name_edit.release_focus()
+	for p in [1, 2]:
+		if hair_choices[p] != null:
+			hair_choices[p].release_focus()
+		if shirt_choices[p] != null:
+			shirt_choices[p].release_focus()
 	enter_lock = 0.35
 	match pending:
 		State.BUILD:
@@ -596,6 +961,12 @@ func start_build() -> void:
 	figs[2 - current_player].visible = false  # the enemy soldier stays hidden
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 	mouse_has = false
+	build_erase = false
+	if tool_wheel != null:
+		tool_wheel.set_selected_value(0)
+	if brush_wheel != null:
+		brush_wheel.set_selected_value(brush)
+	show_phase_controls("build")
 
 
 func finish_build() -> void:
@@ -605,12 +976,12 @@ func finish_build() -> void:
 		var first: int = starting_player
 		current_player = 3 - first
 		enter_handoff(
-			"FORTS DRAWN\n\n%s — your turn at the mouse.\n%s — your fort is hidden while %s builds.\n\n[ENTER] continue" % [
+			"FORTS DRAWN\n\n%s — your turn to build.\n%s — your fort is hidden while %s builds.\n\n[ENTER] / CONTINUE" % [
 				player_name(current_player), player_name(first), player_name(current_player)],
 			State.BUILD)
 	else:
 		enter_handoff(
-			"FORTS COMPLETE\n\nThe drawings have become rigid solid matter.\nAnything unattached falls; anything off balance topples!\n\nBATTLE — %s fires first.\n\n[ENTER] to battle" % player_name(starting_player),
+			"FORTS COMPLETE\n\nThe drawings have become rigid solid matter.\nAnything unattached falls; anything off balance topples!\n\nBATTLE — %s fires first.\n\n[ENTER] / START BATTLE" % player_name(starting_player),
 			State.COMBAT)
 
 
@@ -625,6 +996,11 @@ func start_battle() -> void:
 
 func start_turn(p: int) -> void:
 	current_player = p
+	clear_touch_holds()
+	if end_turn_btn != null:
+		end_turn_btn.text = "END TURN"
+	show_phase_controls("combat")
+	_sync_weapon_buttons()
 	for f in figs:
 		f.active = (f.player == p)
 		f.jet_active = false
@@ -655,9 +1031,14 @@ func game_over(p_loser: int) -> void:
 	end_timer = -1.0
 	ui_start.visible = false
 	ui_text.visible = true
+	ui_text.position = Vector2(140.0, 220.0)
 	ui_dim.color = Color(0.02, 0.02, 0.05, 0.72)
-	ui_text.text = "%s IS HIT — %s WINS!\n\n[ENTER] play again" % [player_name(p_loser), player_name(3 - p_loser)]
+	ui_text.text = "%s IS HIT — %s WINS!\n\n[ENTER] / PLAY AGAIN" % [player_name(p_loser), player_name(3 - p_loser)]
 	ui_overlay.visible = true
+	if ui_continue_btn != null:
+		ui_continue_btn.visible = true
+		ui_continue_btn.text = "PLAY AGAIN"
+	show_phase_controls("")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	sfx.play("win", -3.0)
 
@@ -712,8 +1093,13 @@ func lift_fig_onto_forts(f: Figure) -> void:
 # ---------------------------------------------------------------------------
 func build_stroke() -> void:
 	var m := get_viewport().get_mouse_position()
-	var painting := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	var erasing := (not painting) and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	if pointer_over_ui(m):
+		mouse_has = false
+		return
+	var left_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var right_down := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	var painting := left_down and not build_erase
+	var erasing := right_down or (left_down and build_erase)
 	if painting or erasing:
 		if not mouse_has:
 			mouse_has = true
@@ -765,8 +1151,8 @@ func combat_input(dt: float) -> void:
 	var f: Figure = figs[current_player - 1]
 	if _end_confirm_timer >= 0.0:
 		_end_confirm_timer = maxf(0.0, _end_confirm_timer - dt)
-	var left_down := Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)
-	var right_down := Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)
+	var left_down := Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or hold_left
+	var right_down := Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or hold_right
 	if _move_lock:
 		if not left_down and not right_down:
 			_move_lock = false
@@ -790,15 +1176,15 @@ func combat_input(dt: float) -> void:
 			if f.moves_left <= 0.0 and f.has_fired:
 				end_turn()
 				return
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or hold_aim_up:
 		f.aim = minf(85.0, f.aim + AIM_SPEED * dt)
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or hold_aim_down:
 		f.aim = maxf(-85.0, f.aim - AIM_SPEED * dt)
-	if Input.is_key_pressed(KEY_Q):
+	if Input.is_key_pressed(KEY_Q) or hold_power_up:
 		f.power = minf(100.0, f.power + POWER_SPEED * dt)
-	if Input.is_key_pressed(KEY_E):
+	if Input.is_key_pressed(KEY_E) or hold_power_down:
 		f.power = maxf(10.0, f.power - POWER_SPEED * dt)
-	var jet_down := Input.is_key_pressed(KEY_J)
+	var jet_down := Input.is_key_pressed(KEY_J) or hold_jet
 	if _jet_lock:
 		if not jet_down:
 			_jet_lock = false
@@ -810,7 +1196,7 @@ func combat_input(dt: float) -> void:
 		sfx.stop_loop("jetpack")
 	# Space must be held down for FIRE_HOLD_TIME before weapons trigger;
 	# the pickaxe swings instantly on key press instead.
-	var space_down := Input.is_key_pressed(KEY_SPACE)
+	var space_down := Input.is_key_pressed(KEY_SPACE) or hold_fire
 	if f.weapon == 2:
 		_fire_hold = 0.0
 		if not space_down:
@@ -828,6 +1214,23 @@ func combat_input(dt: float) -> void:
 				fire()
 		else:
 			_fire_hold = 0.0
+
+
+func _dismiss_end_confirm() -> void:
+	if _end_confirm_timer >= 0.0:
+		_end_confirm_timer = -1.0
+
+
+func _try_end_turn() -> void:
+	if figs[current_player - 1].has_fired:
+		end_turn()
+	elif _end_confirm_timer < 0.0:
+		_end_confirm_timer = END_CONFIRM_TIME
+	elif _end_confirm_timer <= 0.0:
+		_end_confirm_timer = -1.0
+		end_turn()
+	else:
+		sfx.play("deny", -10.0)   # still locked out for a moment
 
 
 func end_turn() -> void:
@@ -1142,38 +1545,24 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if is_enter(k) and enter_lock <= 0.0:
 				finish_build()
 			elif k.keycode == KEY_1:
-				brush = 1
-				sfx.play("brush", -10.0)
+				_select_brush(1)
 			elif k.keycode == KEY_2:
-				brush = 2
-				sfx.play("brush", -10.0)
+				_select_brush(2)
 			elif k.keycode == KEY_3:
-				brush = 3
-				sfx.play("brush", -10.0)
+				_select_brush(3)
 		State.COMBAT:
 			if is_enter(k):
-				if figs[current_player - 1].has_fired:
-					end_turn()
-				elif _end_confirm_timer < 0.0:
-					_end_confirm_timer = END_CONFIRM_TIME
-				elif _end_confirm_timer <= 0.0:
-					_end_confirm_timer = -1.0
-					end_turn()
-				else:
-					sfx.play("deny", -10.0)   # still locked out for a moment
+				_try_end_turn()
 			elif k.keycode == KEY_SPACE and figs[current_player - 1].weapon == 2:
 				fire()   # pickaxe swings instantly, no charge countdown
 			elif k.keycode == KEY_SHIFT or k.physical_keycode == KEY_SHIFT:
 				figs[current_player - 1].try_jump(forts)
 			elif k.keycode == KEY_1:
-				figs[current_player - 1].weapon = 0
-				sfx.play("weapon", -10.0)
+				_select_weapon(0)
 			elif k.keycode == KEY_2:
-				figs[current_player - 1].weapon = 1
-				sfx.play("weapon", -10.0)
+				_select_weapon(1)
 			elif k.keycode == KEY_3:
-				figs[current_player - 1].weapon = 2
-				sfx.play("weapon", -10.0)
+				_select_weapon(2)
 		State.GAMEOVER:
 			if is_enter(k) and enter_lock <= 0.0:
 				get_tree().reload_current_scene()

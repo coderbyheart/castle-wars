@@ -121,6 +121,9 @@ on-screen keyboard):
 - **Multi-touch combat:** the left pad and right action wheel accept separate
   touches at the same time, so you can walk or aim while holding `JETPACK`,
   `FIRE`, or another action.
+- **Turn indicator:** during battle a large portrait of the active soldier
+  appears on that player's side of the screen (left or right), matching their
+  name and customizations.
 - **Anywhere:** `FULLSCREEN` and `QUIT` sit along the top-right area.
 
 ## Build a standalone binary

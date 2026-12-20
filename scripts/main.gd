@@ -16,6 +16,7 @@ const CharacterPreviewGd := preload("res://scripts/character_preview.gd")
 const BattleMovePadGd := preload("res://scripts/battle_move_pad.gd")
 const BattleActionWheelGd := preload("res://scripts/battle_action_wheel.gd")
 const BuildWheelGd := preload("res://scripts/build_wheel.gd")
+const TurnIndicatorGd := preload("res://scripts/turn_indicator.gd")
 
 enum State { HANDOFF, BUILD, COMBAT, FLYING, GAMEOVER }
 
@@ -136,6 +137,7 @@ var brush_wheel = null
 var tool_wheel = null
 var move_pad = null
 var action_wheel = null
+var turn_indicator = null
 var ui_top_controls: HBoxContainer
 var done_btn: Button
 var end_turn_btn: Button
@@ -458,8 +460,11 @@ func make_player_column(parent: Node, p: int) -> LineEdit:
 	edit.custom_minimum_size = Vector2(280.0, 42.0)
 	edit.add_theme_font_size_override("font_size", 22)
 	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	edit.virtual_keyboard_enabled = true
 	edit.text_submitted.connect(_on_name_submitted.bind(p))
 	edit.text_changed.connect(_on_name_changed.bind(p))
+	edit.focus_entered.connect(_on_name_focus_entered.bind(edit))
+	edit.gui_input.connect(_on_name_gui_input.bind(edit))
 	col.add_child(edit)
 
 	var hair: Control = ColorChoiceGd.new()
@@ -571,6 +576,12 @@ func build_touch_controls() -> void:
 	combat_controls.visible = false
 	ui_controls.add_child(combat_controls)
 
+	turn_indicator = TurnIndicatorGd.new()
+	turn_indicator.position = Vector2(16.0, 120.0)
+	turn_indicator.size = Vector2(88.0, 110.0)
+	turn_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	combat_controls.add_child(turn_indicator)
+
 	move_pad = BattleMovePadGd.new()
 	move_pad.position = _saved_pad_position if _saved_pad_position.x >= 0.0 else Vector2(6.0, 464.0)
 	move_pad.size = Vector2(292.0, 248.0)
@@ -665,6 +676,20 @@ func _sync_weapon_buttons() -> void:
 		return
 	var w: int = figs[current_player - 1].weapon
 	action_wheel.set_selected_weapon(w)
+
+
+func _update_turn_indicator() -> void:
+	if turn_indicator == null or current_player < 1 or current_player > 2:
+		return
+	var on_left := player_on_left(current_player)
+	var x: float = 16.0 if on_left else screen_w() - float(turn_indicator.size.x) - 16.0
+	turn_indicator.position = Vector2(x, 120.0)
+	turn_indicator.setup(
+		current_player,
+		player_name(current_player),
+		player_hair_color(current_player),
+		player_shirt_color(current_player),
+		1 if on_left else -1)
 
 
 func _on_jet_changed(held: bool) -> void:
@@ -913,12 +938,57 @@ func _on_style_changed(_index: int, p: int) -> void:
 	previews[p].set_colors(hair_choices[p].get_selected_color(), shirt_choices[p].get_selected_color())
 
 
+func _show_virtual_keyboard(edit: LineEdit) -> void:
+	if edit == null or not edit.is_visible_in_tree() or not edit.has_focus():
+		return
+	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) or OS.has_feature("mobile") or OS.has_feature("web"):
+		var rect := Rect2(edit.global_position, edit.size)
+		DisplayServer.virtual_keyboard_show(
+			edit.text,
+			rect,
+			DisplayServer.KEYBOARD_TYPE_DEFAULT,
+			edit.max_length,
+			edit.caret_column,
+			edit.caret_column)
+
+
+func _hide_virtual_keyboard() -> void:
+	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) or OS.has_feature("mobile") or OS.has_feature("web"):
+		DisplayServer.virtual_keyboard_hide()
+
+
+func _activate_name_edit(edit: LineEdit, select_all_text: bool = false) -> void:
+	if not _on_start_screen or state != State.HANDOFF:
+		return
+	if not edit.has_focus():
+		edit.grab_focus()
+	if select_all_text:
+		edit.select_all()
+	_show_virtual_keyboard(edit)
+
+
+func _on_name_focus_entered(edit: LineEdit) -> void:
+	if _on_start_screen and state == State.HANDOFF:
+		_show_virtual_keyboard(edit)
+
+
+func _on_name_gui_input(event: InputEvent, edit: LineEdit) -> void:
+	var pressed := false
+	if event is InputEventMouseButton:
+		pressed = event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+	elif event is InputEventScreenTouch:
+		pressed = event.pressed
+	if pressed:
+		_activate_name_edit(edit, false)
+
+
 func _on_name_submitted(_text: String, p: int) -> void:
 	if not _on_start_screen or state != State.HANDOFF:
 		return
 	if p == 1:
 		p2_name_edit.grab_focus()
 		p2_name_edit.select_all()
+		_show_virtual_keyboard(p2_name_edit)
 	elif enter_lock <= 0.0:
 		leave_handoff()
 
@@ -926,6 +996,7 @@ func _on_name_submitted(_text: String, p: int) -> void:
 func leave_handoff() -> void:
 	if _on_start_screen:
 		_apply_start_options()
+	_hide_virtual_keyboard()
 	_on_start_screen = false
 	ui_overlay.visible = false
 	ui_start.visible = false
@@ -1001,6 +1072,7 @@ func start_turn(p: int) -> void:
 		end_turn_btn.text = "END TURN"
 	show_phase_controls("combat")
 	_sync_weapon_buttons()
+	_update_turn_indicator()
 	for f in figs:
 		f.active = (f.player == p)
 		f.jet_active = false
@@ -1520,8 +1592,20 @@ func update_burning_barrels(dt: float) -> void:
 
 
 # ---------------------------------------------------------------------------
-# keyboard events (discrete actions)
+# input events (touch/name field focus and discrete actions)
 # ---------------------------------------------------------------------------
+func _input(event: InputEvent) -> void:
+	if not _on_start_screen or state != State.HANDOFF:
+		return
+	var st := event as InputEventScreenTouch
+	if st == null or not st.pressed:
+		return
+	for edit in [p1_name_edit, p2_name_edit]:
+		if edit != null and edit.is_visible_in_tree() and edit.get_global_rect().has_point(st.position):
+			_activate_name_edit(edit, false)
+			break
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.echo:

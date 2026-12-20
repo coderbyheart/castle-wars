@@ -85,6 +85,7 @@ var player_names := ["", "Player 1", "Player 2"]
 var player_hair := [0, 0, 0]
 var player_shirt := [0, 1, 2]
 var _on_start_screen := false
+var _pending_turn_player := 0   # >0 when the handoff dialog confirms a battle turn change
 var budgets := [0, BUILD_BUDGET, BUILD_BUDGET]   # index 1 = player one, 2 = player two
 var undos_left := [0, UNDO_LIMIT, UNDO_LIMIT]    # remaining erase/undo pixels per player
 var lives := [0, START_LIVES, START_LIVES]       # hits remaining (shown as hearts)
@@ -266,7 +267,7 @@ func _physics_process(dt: float) -> void:
 				if end_timer <= 0.0:
 					end_timer = -1.0
 					if figs[current_player - 1].moves_left <= 0.0:
-						start_turn(3 - current_player)
+						end_turn()
 					else:
 						state = State.COMBAT
 		_:
@@ -864,9 +865,10 @@ func update_hud() -> void:
 # ---------------------------------------------------------------------------
 # phase transitions
 # ---------------------------------------------------------------------------
-func enter_handoff(text: String, next: State, show_start := false) -> void:
+func enter_handoff(text: String, next: State, show_start := false, turn_change := false) -> void:
 	state = State.HANDOFF
 	pending = next
+	_pending_turn_player = 3 - current_player if turn_change else 0
 	_on_start_screen = show_start
 	enter_lock = 0.35
 	ui_overlay.visible = true
@@ -877,13 +879,16 @@ func enter_handoff(text: String, next: State, show_start := false) -> void:
 	ui_text.text = "" if show_start else text
 	if ui_continue_btn != null:
 		ui_continue_btn.visible = not show_start
-		ui_continue_btn.text = "START BATTLE" if next == State.COMBAT else "CONTINUE"
+		if turn_change:
+			ui_continue_btn.text = "CONFIRM TURN"
+		else:
+			ui_continue_btn.text = "START BATTLE" if next == State.COMBAT else "CONTINUE"
 	if build_controls != null:
 		show_phase_controls("")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	for f in figs:
 		f.visible = false   # no soldier leaks during handoffs
-	if next == State.COMBAT:
+	if next == State.COMBAT and not turn_change:
 		sfx.play("battle", -5.0)
 	else:
 		sfx.play("handoff", -5.0)
@@ -1011,11 +1016,21 @@ func leave_handoff() -> void:
 		if shirt_choices[p] != null:
 			shirt_choices[p].release_focus()
 	enter_lock = 0.35
+	var turn_player := _pending_turn_player
+	_pending_turn_player = 0
 	match pending:
 		State.BUILD:
 			start_build()
 		State.COMBAT:
-			start_battle()
+			if turn_player > 0:
+				fort_visible(1, true)
+				fort_visible(2, true)
+				for f in figs:
+					f.visible = true
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+				start_turn(turn_player)
+			else:
+				start_battle()
 		_:
 			pass
 
@@ -1095,6 +1110,7 @@ func game_over(p_loser: int) -> void:
 	loser = p_loser
 	state = State.GAMEOVER
 	_on_start_screen = false
+	_pending_turn_player = 0
 	projectiles.clear()
 	sfx.stop_loop("flight")
 	sfx.stop_loop("jetpack")
@@ -1308,7 +1324,11 @@ func _try_end_turn() -> void:
 func end_turn() -> void:
 	if state != State.COMBAT and state != State.FLYING:
 		return
-	start_turn(3 - current_player)
+	var next_player := 3 - current_player
+	enter_handoff(
+		"TURN OVER\n\n%s has finished the turn.\nIt is now %s's turn.\n\n%s — press ENTER or CONFIRM TURN when ready." % [
+			player_name(current_player), player_name(next_player), player_name(next_player)],
+		State.COMBAT, false, true)
 
 
 func fire() -> void:

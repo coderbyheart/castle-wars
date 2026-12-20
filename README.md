@@ -75,7 +75,9 @@ Player 2 builds, so only Player 2 needs to look away.
   Firing uses up your shot for the turn. If you have moves left afterwards you
   can keep walking and/or press `Enter` to end your turn; the turn also ends
   automatically once your moves are gone. A bar above your soldier shows the
-  remaining moves.
+  remaining moves. When a turn ends, a handoff dialog requires the next player
+  to confirm with `Enter` or the on-screen `CONFIRM TURN` button before their
+  turn begins.
 
 ## Running
 
@@ -192,7 +194,7 @@ Source: GitHub Actions*.
 | `2` or the `CANNON` segment | select cannon |
 | `3` or the `PICKAXE` segment | select pickaxe (aim with W/S, tap the centre `SWING` button / press Space instantly — no countdown; 1 block / 10 moves per swing) |
 | `Space` (hold 0.7 s) or hold the centre `FIRE` button | charge and fire the selected rocket/cannon (countdown and progress bar above the soldier); the pickaxe swings instantly |
-| `Enter` or the top-right `END TURN` button | end your turn (if you have not fired yet, asks for confirmation with a 1 s lockout before a second press confirms) |
+| `Enter` or the top-right `END TURN` button | end your turn (if you have not fired yet, asks for confirmation with a 1 s lockout before a second press confirms); then `Enter` or `CONFIRM TURN` starts the other player's turn |
 | `F11` (or Alt+Enter) or `FULLSCREEN` button | toggle fullscreen |
 | `Esc` or `QUIT` button | quit game; `Enter` / `PLAY AGAIN` on the end screen restarts |
 

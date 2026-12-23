@@ -265,6 +265,71 @@ func is_hurt_flashing() -> bool:
 	return int(elapsed * float(HURT_FLASH_COUNT * 2)) % 2 == 0
 
 
+# ---------------------------------------------------------------------------
+# online multiplayer: (de)serialization (see /PROTOCOL.md — "figs")
+# ---------------------------------------------------------------------------
+
+## Full soldier state — used by the `world` messages at turn boundaries.
+func to_dict() -> Dictionary:
+	return {
+		"p": [pos.x, pos.y],
+		"v": [vx, vy],
+		"aim": aim,
+		"pw": power,
+		"wp": weapon,
+		"fc": facing,
+		"mv": moves_left,
+		"fired": has_fired,
+		"jet": jet_active,
+		"jf": jet_fuel,
+		"hurt": hurt_timer,
+		"vis": visible,
+		"grnd": grounded,
+	}
+
+
+## Hard-apply a `world`-style state dict (teleports the soldier).
+func from_dict(d: Dictionary) -> void:
+	pos = Vector2(float(d.p[0]), float(d.p[1]))
+	position = pos
+	vx = float(d.v[0])
+	vy = float(d.v[1])
+	aim = float(d.aim)
+	power = float(d.pw)
+	weapon = int(d.wp)
+	facing = int(d.fc)
+	moves_left = float(d.mv)
+	has_fired = bool(d.fired)
+	jet_active = bool(d.jet)
+	jet_fuel = float(d.jf)
+	hurt_timer = float(d.hurt)
+	visible = bool(d.vis)
+	grounded = bool(d.grnd)
+
+
+## Apply a high-frequency transient snapshot. Movement is *eased* toward the
+## reported position so the spectator's view stays smooth; physics-ish values
+## (velocity, budget, aim…) are taken verbatim from the active player.
+func apply_transient(d: Dictionary, ease_factor: float) -> void:
+	var target := Vector2(float(d.p[0]), float(d.p[1]))
+	pos = pos.lerp(target, ease_factor)
+	position = pos
+	vx = float(d.v[0])
+	vy = float(d.v[1])
+	aim = float(d.aim)
+	power = float(d.pw)
+	weapon = int(d.wp)
+	facing = int(d.fc)
+	moves_left = float(d.mv)
+	has_fired = bool(d.fired)
+	jet_active = bool(d.jet)
+	jet_fuel = float(d.jf)
+	if d.has("hurt"):
+		hurt_timer = float(d.hurt)
+	if d.has("vis"):
+		visible = bool(d.vis)
+
+
 func _process(dt: float) -> void:
 	if hurt_timer > 0.0:
 		hurt_timer = maxf(0.0, hurt_timer - dt)

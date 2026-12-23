@@ -1,0 +1,51 @@
+name: Serverless
+
+# Backend (rules engine + protocol) tests for the online multiplayer stack:
+# unit tests, typecheck, the protocol smoke test and a full headless online
+# match between two real game clients — see PROTOCOL.md.
+
+on:
+  push:
+    branches: [saga]
+  pull_request:
+
+concurrency:
+  group: serverless-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_TAG: "4.8-stable"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Install backend dependencies
+        working-directory: serverless
+        run: npm install --no-fund --no-audit
+
+      - name: Typecheck
+        working-directory: serverless
+        run: npm run typecheck
+
+      - name: Rules engine unit tests
+        working-directory: serverless
+        run: npm test
+
+      - name: Fetch Godot (for the headless match)
+        run: |
+          curl -fsSL -o godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv Godot_v${GODOT_TAG}_stable_linux.x86_64 /usr/local/bin/godot || \
+            find . -maxdepth 1 -type f -name 'Godot*' -exec mv {} /usr/local/bin/godot \;
+          godot --version
+
+      - name: Protocol smoke test + headless online match (two game clients)
+        working-directory: serverless
+        run: bash scripts/e2e-local.sh

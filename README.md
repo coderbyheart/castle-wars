@@ -1,9 +1,14 @@
 # Pixel Blaster
 
 A two-player fort-building artillery duel for **Godot 4** (4.2 or newer), rendered
-in chunky 2D pixels. Both players share one computer and one screen. Player 2
-looks away while Player 1 builds — after that, Player 1's fort is hidden while
-Player 2 builds, so only Player 2 needs to look away.
+in chunky 2D pixels. Play it as a shared-screen hotseat game, or **online —
+each player on their own device** — through the serverless gaming protocol
+backend in [`serverless/`](serverless/) (see [PROTOCOL.md](PROTOCOL.md)).
+
+Both players have 100 pixel-units of budget. In a hotseat game Player 2 looks
+away while Player 1 builds; online, each player's fort stays private by
+construction — the server never forwards it to the opponent until the battle
+starts.
 
 ## How it works
 
@@ -85,6 +90,14 @@ Player 2 builds, so only Player 2 needs to look away.
 2. Open this folder as a project (*Project → Open* / *Import*).
 3. Press **F5**.
 
+Hotseat play needs nothing else. For **online play** the game needs the URL of
+a deployed gaming-protocol server (below); without one, the PLAY ONLINE panel
+simply says so and hotseat keeps working. A server URL is picked up from (in
+order): the `--server=wss://…` command line argument, `user://server.json`, a
+`server.json` next to the executable, `res://server.json` (baked in at build
+time by `build.sh` from `PIXELBLASTER_SERVER` or `./server.url`), and finally
+the constant in `scripts/net.gd`.
+
 Window is 1280×720 and scales to the full screen at launch (F11 / Alt+Enter,
 or the on-screen `FULLSCREEN` button, toggles windowed mode). On the start
 screen you can tap/click each player's name field (or press `Tab` to move
@@ -97,13 +110,78 @@ Names are used in turn prompts, the HUD, soldier labels, and the winner screen.
 Grid constants live in `scripts/forts.gd` (`CELL`, `GW`, `GH`, `FLOOR_ROW`) —
 keep `GW * CELL` = window width.
 
+## Online multiplayer
+
+Two players on their own devices play through the **gaming protocol** in
+[PROTOCOL.md](PROTOCOL.md) over a WebSocket. On the start screen choose
+**PLAY ONLINE**: one player presses `CREATE SESSION` and gets a random
+6-character code, the other enters it with `JOIN` — no accounts, no login.
+Either player presses `START GAME` once both are in. The connection survives
+reloads and disconnects: clients keep a session token and can **REJOIN LAST
+SESSION** for up to two hours after going idle.
+
+### How it works
+
+- **The server is the rules authority.** Every discrete rule is enforced
+  server-side before anything is relayed: build budget (100) and undo limit
+  (25), painting only on your own half, build/battle turn order, one shot per
+  turn, the 230-px move budget, 4-second jetpack fuel, pickaxe costs, 3 lives,
+  turn confirmation and the rematch flow. A modified client can lie about
+  physics outcomes, but never about whose turn it is or what it may spend.
+- **The active player's client simulates the physics.** The player whose turn
+  it is plays with zero input latency exactly like the hotseat game, and
+  streams the world (~15 Hz snapshots plus shot/explosion events) to the
+  opponent, whose client renders the stream as a spectator (with its own
+  local approximation of falling debris for smoothness, corrected by the full
+  world snapshot that travels with every turn handoff).
+- **Forts stay secret while building.** The server stores each player's
+  painted cells and only broadcasts both forts with `battle_start` — the
+  opponent's client physically never receives them during the build phase.
+- Both clients generate the identical random map (boulders, oil barrels) from
+  a server-dictated seed; rounds alternate the starting player and swap sides.
+
+### Deploying the backend (AWS, 100 % serverless)
+
+The backend lives in [`serverless/`](serverless/) — TypeScript throughout,
+defined with the AWS CDK and deployed as one stack:
+
+| resource | purpose |
+|---|---|
+| API Gateway WebSocket | the `wss://` endpoint the game speaks to |
+| Lambda (`SocketHandler`) | thin adapter around the pure rules engine (`src/engine/rules.ts`) |
+| DynamoDB `Sessions` + `Connections` | session state with optimistic locking; idle sessions reaped by TTL |
+| S3 + CloudFront | hosts the browser build of the game |
+
+```bash
+cd serverless
+npm install
+npm run deploy        # cdk deploy + web build + S3 upload + CDN invalidation
+```
+
+`npm run deploy` bootstraps nothing itself — first time in a fresh account
+run `npx cdk bootstrap aws://ACCOUNT/REGION` once. It prints the WebSocket
+URL and the web URL, rebuilds the browser game with the server URL baked in
+and syncs it to the CDN. The same URL can be baked into desktop builds with
+`PIXELBLASTER_SERVER=wss://… ./build.sh`.
+
+### Testing
+
+- `serverless/` unit tests: the rules engine has full unit coverage
+  (`npm test` — every budget/turn/life rule).
+- `serverless/scripts/protocol-smoke.ts`: two scripted WebSocket clients play
+  a complete match.
+- `tests/online_e2e.gd` + `serverless/scripts/e2e-local.sh`: two **real
+  headless game clients** play a full online match through the local dev
+  server (`npm run dev` — the same rules engine, no AWS needed).
+- `serverless/scripts/e2e-deployed.sh wss://…`: the same match against a
+  deployed backend.
+- CI runs all of the above on every push (`.github/workflows/serverless.yml`).
+
 ### Touch / Android tablet play
 
 Every game action has a large visual button on screen, so the game can be
 played entirely by touch on an Android tablet (only the name fields use the
-on-screen keyboard):
-
-- **Start / handoff / game over:** `START BUILDING`, `CONTINUE` / `START BATTLE`,
+on-screen keyboard):- **Start / handoff / game over:** `START BUILDING`, `CONTINUE` / `START BATTLE`,
   and `PLAY AGAIN` buttons.
 - **Building:** drag on your half to paint. The circular brush wheel on the
   left selects `1x1` / `2x2` / `3x3`, and the circular tool wheel on the right
@@ -211,8 +289,7 @@ Everything interesting is a constant at the top of `scripts/main.gd`
   weapon clicks, handoffs, the battle fanfare, jump/land/footsteps, rocket
   and cannon launches, looping in-flight rocket and ascending cannonball-fall
   whistles, explosions, pickaxe swishes and digs, crumbling debris, and the
-  victory jingle.
-- Anything **connected to the ground holds** — bridges and roofs supported at
+  victory jingle.- Anything **connected to the ground holds** — bridges and roofs supported at
   one end stand fine. But mind your **balance**: a heavy off-centre mass on a
   narrow base will tip over when the fighting starts.
 - Cut a structure loose and it falls **as one piece**; topple it onto its

@@ -4,4 +4,7 @@ node_modules/
 build/
 export_presets.cfg
 test_driver.gd.uid
+server.json
+serverless/cdk-outputs.json
+serverless/package-lock.json.bak
 

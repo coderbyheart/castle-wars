@@ -26,12 +26,19 @@ var charge: PackedInt32Array   # build-units paid per painted cell (eraser refun
 var rock: PackedByteArray      # 1 = indestructible neutral rock cell
 var barrel_id: PackedInt32Array  # 0 = none, >0 = oil barrel group id
 
+# RNG used for the random map layout (boulders + barrels). In online rounds
+# the server dictates the seed so both clients generate the identical map;
+# locally it is unseeded.
+var _rng := RandomNumberGenerator.new()
+
 # scratch buffers reused by every settle() pass
 var _comp_of := PackedInt32Array()
 var _claims := PackedByteArray()
 
 
-func _init() -> void:
+func _init(rng: RandomNumberGenerator = null) -> void:
+	if rng != null:
+		_rng = rng
 	var n := GW * GH
 	sol.resize(n)
 	own.resize(n)
@@ -49,7 +56,7 @@ func _init() -> void:
 ## Spawns 0..3 random large, indestructible boulders sitting on the ground,
 ## keeping clear of both soldier spawn positions and of each other.
 func _generate_rocks() -> void:
-	var count := randi_range(0, 3)
+	var count := _rng.randi_range(0, 3)
 	var placed: Array[Rect2i] = []
 	var spawn_reserved: Array[Rect2i] = [
 		Rect2i(int(GW * 0.25) - 4, 0, 9, GH),
@@ -57,9 +64,9 @@ func _generate_rocks() -> void:
 	]
 	for _i in range(count):
 		for _attempt in range(80):
-			var half_w := randi_range(4, 6)     # 9..13 cells wide
-			var height := randi_range(5, 8)     # 5..8 cells tall
-			var cx := randi_range(half_w + 1, GW - half_w - 2)
+			var half_w := _rng.randi_range(4, 6)     # 9..13 cells wide
+			var height := _rng.randi_range(5, 8)     # 5..8 cells tall
+			var cx := _rng.randi_range(half_w + 1, GW - half_w - 2)
 			var bottom := FLOOR_ROW - 1
 			var rect := Rect2i(cx - half_w - 1, bottom - height, half_w * 2 + 3, height + 1)
 			var blocked := false
@@ -82,7 +89,7 @@ func _generate_rocks() -> void:
 ## Spawns the same random number (0..3) of oil barrels on each side.
 ## Barrels are 2x3-cell dynamic objects that can fall into ground holes.
 func _generate_barrels() -> void:
-	var count := randi_range(0, 3)
+	var count := _rng.randi_range(0, 3)
 	var next_id := 1
 	for _b in range(count):
 		var left_id := _try_place_barrel(next_id, 0)
@@ -107,7 +114,13 @@ func _try_place_barrel(id: int, side: int) -> int:
 	var xs: Array[int] = []
 	for cx in range(xmin, xmax + 1):
 		xs.append(cx)
-	xs.shuffle()
+	# deterministic shuffle via the (possibly seeded) instance RNG — the
+	# global Array.shuffle() would use the per-client random seed
+	for i in range(xs.size() - 1, 0, -1):
+		var j := _rng.randi_range(0, i)
+		var tmp := xs[i]
+		xs[i] = xs[j]
+		xs[j] = tmp
 	for cx in xs:
 		var rect := Rect2i(cx, FLOOR_ROW - 3, 2, 3)
 		var blocked := false
@@ -146,11 +159,11 @@ func _carve_rock(cx: int, bottom: int, half_w: int, height: int) -> void:
 		var r := int(round(float(half_w) * sqrt(maxf(0.0, 1.0 - t * t))))
 		if row == height - 1:
 			r = maxi(1, r / 2)
-		var shift := 0 if row == 0 or row == height - 1 else randi_range(-1, 1)
+		var shift := 0 if row == 0 or row == height - 1 else _rng.randi_range(-1, 1)
 		var y := bottom - row
 		for dx in range(-r, r + 1):
 			# rough, jagged side edges
-			if absi(dx) == r and row > 0 and row < height - 1 and randf() < 0.35:
+			if absi(dx) == r and row > 0 and row < height - 1 and _rng.randf() < 0.35:
 				continue
 			var x := cx + shift + dx
 			if x < 0 or x >= GW or y < 0 or y >= FLOOR_ROW:
@@ -694,3 +707,91 @@ func _free_near(j: int, id: int, ideal: Vector2, figs: Array) -> int:
 	if best != -1:
 		_claims[best] = 1
 	return best
+
+
+# ---------------------------------------------------------------------------
+# online multiplayer: world serialization (see /PROTOCOL.md — "world")
+# ---------------------------------------------------------------------------
+
+## The solid grid, bit-packed and base64'd (14400 bits → 1800 bytes).
+@warning_ignore("integer_division")
+func pack_sol() -> String:
+	var n := GW * GH
+	var packed := PackedByteArray()
+	packed.resize((n + 7) / 8)
+	for i in range(n):
+		if sol[i] == 1:
+			packed[i / 8] = packed[i / 8] | (1 << (i % 8))
+	return Marshalls.raw_to_base64(packed)
+
+
+@warning_ignore("integer_division")
+static func unpack_sol(b64: String) -> PackedByteArray:
+	var packed := Marshalls.base64_to_raw(b64)
+	var n := GW * GH
+	var out := PackedByteArray()
+	out.resize(n)
+	if packed.size() * 8 < n:
+		return out
+	for i in range(n):
+		out[i] = 1 if (packed[i / 8] & (1 << (i % 8))) != 0 else 0
+	return out
+
+
+## Fortification cells owned by `player` (includes fallen pieces).
+@warning_ignore("integer_division")
+func own_cells(p: int) -> Array:
+	var cells := []
+	for i in range(GW * GH):
+		if own[i] == p:
+			cells.append([i % GW, i / GW])
+	return cells
+
+
+@warning_ignore("integer_division")
+func rock_cells() -> Array:
+	var cells := []
+	for i in range(GW * GH):
+		if rock[i] == 1:
+			cells.append([i % GW, i / GW])
+	return cells
+
+
+## Oil barrel cells as [id, x, y] rows.
+@warning_ignore("integer_division")
+func barrel_cells() -> Array:
+	var cells := []
+	for i in range(GW * GH):
+		if barrel_id[i] > 0:
+			cells.append([barrel_id[i], i % GW, i / GW])
+	return cells
+
+
+## Replace the whole world from a serialized `world` message (authoritative —
+## it comes from the active player's client via the server).
+func apply_world(w: Dictionary) -> void:
+	if w.has("sol"):
+		sol = unpack_sol(str(w.sol))
+	own.fill(0)
+	rock.fill(0)
+	barrel_id.fill(0)
+	charge.fill(0)
+	for key in ["p1", "p2"]:
+		if w.has(key) and w[key] is Array:
+			var p := 1 if key == "p1" else 2
+			for c in w[key]:
+				var i := idx(int(c[0]), int(c[1]))
+				if i >= 0 and i < GW * GH:
+					own[i] = p
+					charge[i] = 1
+	if w.has("rock") and w.rock is Array:
+		for c in w.rock:
+			var i := idx(int(c[0]), int(c[1]))
+			if i >= 0 and i < GW * GH:
+				rock[i] = 1
+	if w.has("bar") and w.bar is Array:
+		for c in w.bar:
+			var i := idx(int(c[1]), int(c[2]))
+			if i >= 0 and i < GW * GH:
+				barrel_id[i] = int(c[0])
+	_comp_of = PackedInt32Array()   # force a settle-scratch rebuild

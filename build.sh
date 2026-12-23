@@ -183,7 +183,26 @@ exclude_filter=""
 custom_template/debug=""
 custom_template/release="$WEB_TPL"
 variant/thread_support=false
+variant/experimental_virtual_keyboard=true
 EOF
+
+## --------------------------------------------------------- server config --
+# The online multiplayer server URL is baked into the build as
+# res://server.json (packed into the .pck). At runtime players can override
+# it with a server.json next to the executable, user://server.json, or
+# --server=wss://… — see scripts/net.gd.
+# Set PIXELBLASTER_SERVER (used by serverless/scripts/deploy.sh) or drop the
+# wss:// URL into a file called ./server.url in the repository root.
+SERVER_URL="${PIXELBLASTER_SERVER:-}"
+if [[ -z "$SERVER_URL" && -f "$PROJECT/server.url" ]]; then
+	SERVER_URL="$(tr -d '[:space:]' < "$PROJECT/server.url")"
+fi
+if [[ -n "$SERVER_URL" ]]; then
+	say "Baking game server URL: $SERVER_URL"
+	printf '{"url":"%s"}\n' "$SERVER_URL" > "$PROJECT/server.json"
+elif [[ ! -f "$PROJECT/server.json" ]]; then
+	printf '{"url":""}\n' > "$PROJECT/server.json"
+fi
 
 say "Importing project resources"
 if ! "$GODOT" --headless --path "$PROJECT" --import >"$LOG" 2>&1; then
@@ -203,6 +222,43 @@ if ! "$GODOT" --headless --path "$PROJECT" --export-release "$PRESET" "$OUT" >>"
 fi
 [[ -s "$OUT" ]] || { tail -n 30 "$LOG" >&2; die "export produced no output"; }
 [[ "$TARGET" == linux ]] && chmod +x "$OUT"
+# a desktop player can override the baked URL by editing this copy
+[[ "$TARGET" == linux ]] && cp "$PROJECT/server.json" "$(dirname "$OUT")/server.json"
+
+## --------------------------------------------- web: Android keyboard fix --
+# The exported index.html is overwritten on every export, so the fullscreen/
+# virtual-keyboard shim (web/fullscreen-vk.js) is copied in and its script
+# tag injected right after the engine script — post-export, every time.
+if [[ "$TARGET" == web ]]; then
+	say "Injecting the Android Chrome keyboard/fullscreen fix"
+	cp "$PROJECT/web/fullscreen-vk.js" "$PROJECT/build/web/fullscreen-vk.js"
+	python3 - "$PROJECT/build/web/index.html" <<'PYEOF'
+import sys
+path = sys.argv[1]
+html = open(path).read()
+changed = False
+# inject the shim right after the engine script
+tag = '<script src="index.js"></script>'
+fix = '<script src="fullscreen-vk.js"></script>'
+if fix not in html:
+    if tag not in html:
+        sys.exit("could not find the engine script tag to inject after")
+    html = html.replace(tag, tag + "\n\t\t" + fix, 1)
+    changed = True
+# the engine's virtual keyboard must be enabled (experimentalVK): with it
+# false, GodotDisplayVK.available() is false, no hidden <input> is ever
+# created and typed text has nowhere to go on mobile browsers
+if '"experimentalVK":false' in html:
+    html = html.replace('"experimentalVK":false', '"experimentalVK":true', 1)
+    changed = True
+if changed:
+    open(path, "w").write(html)
+PYEOF
+	grep -q 'fullscreen-vk.js' "$PROJECT/build/web/index.html" \
+		|| { tail -n 30 "$LOG" >&2; die "could not inject the keyboard fix into index.html"; }
+	grep -q '"experimentalVK":true' "$PROJECT/build/web/index.html" \
+		|| { tail -n 30 "$LOG" >&2; die "engine virtual keyboard (experimentalVK) not enabled in index.html"; }
+fi
 
 ## ------------------------------------------------------------- smoke test --
 if [[ "$TARGET" == linux ]]; then
@@ -218,7 +274,7 @@ if [[ "$TARGET" == linux ]]; then
 	fi
 else
 	say "Checking the exported web files"
-	for f in index.html index.js index.wasm index.pck; do
+	for f in index.html index.js index.wasm index.pck fullscreen-vk.js; do
 		[[ -s "$PROJECT/build/web/$f" ]] || { tail -n 30 "$LOG" >&2; die "export produced no $f"; }
 	done
 fi
@@ -229,6 +285,7 @@ case "$TARGET" in
 	linux)
 		echo "    Run it:        $OUT"
 		echo "    (F11 or Alt+Enter toggles fullscreen; Esc quits)"
+		echo "    Server URL:    edit $(dirname "$OUT")/server.json to override the baked one"
 		;;
 	web)
 		echo "    Serve it:     (cd build/web && python3 -m http.server)"

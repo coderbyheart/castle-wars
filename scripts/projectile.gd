@@ -12,6 +12,10 @@ var shooter := 1
 var start := Vector2()
 var life := 0.0
 var dead := false
+# --- spectator-only fields (online): the authoritative explosion arrives as
+# an event; locally the shot just freezes at its impact point until then.
+var impacted := false
+var impact_life := 0.0
 
 
 func _init(k: int, p: Vector2, v: Vector2, s: int) -> void:

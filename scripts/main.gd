@@ -112,6 +112,25 @@ var settle_acc := 0.0
 var stars := PackedVector2Array()
 var star_angle := 0.0
 
+# ----------------------------- online multiplayer ----------------------------
+# See /PROTOCOL.md. The server enforces every discrete rule; the player whose
+# turn it is runs the physics simulation locally ("active") while the other
+# client renders the streamed world ("spectator").
+var online_mode := false
+var _online_paint_batch: Array = []      # cells painted since the last flush
+var _online_erase_batch: Array = []      # cells erased since the last flush
+var _online_batch_acc := 0.0
+var _online_build_inflight := false      # a build batch is awaiting its ack
+var _online_build_sent_at := 0           # msec — ack-loss fallback
+var _online_build_finish := false        # send build_done once batches are acked
+var _online_move_acc := 0.0              # walked px not yet reported
+var _online_move_time := 0.0
+var _online_jet_acc := 0.0               # jetpack seconds not yet reported
+var _online_ignite_batch: Array = []    # barrels ignited by the current blast
+var _snap_acc := 0.0                    # snapshot send timer (~15 Hz)
+var _spec_targets: Array = [null, null] # latest transient soldier states
+var _spec_st := ""                       # authoritative state string while spectating
+
 # ----------------------------- scene nodes -----------------------------------
 var overlay_node                 # untyped on purpose: overlay.gd reads `.main`
 var fort_shown := [false, false, false]   # per-player drawing visibility (privacy)
@@ -146,6 +165,24 @@ var fullscreen_btn: Button
 var quit_btn: Button
 var ui_continue_btn: Button
 var start_btn: Button
+# --- start screen: mode choice + online panel ------------------------------
+var local_mode_btn: Button
+var online_mode_btn: Button
+var local_panel: VBoxContainer
+var online_panel: VBoxContainer
+var online_status: Label
+var online_name_edit: LineEdit
+var online_hair: Control
+var online_shirt: Control
+var online_preview: Control
+var code_edit: LineEdit
+var create_btn: Button
+var join_btn: Button
+var online_start_btn: Button
+var rejoin_btn: Button
+var online_opponent: Label
+var online_hint: Label
+var _local_start_info := ""      # the hotseat instructions, restored on mode switch
 var _ui_blockers: Array[Control] = []
 # held on-screen combat controls (filled by button_down / button_up)
 var hold_left := false
@@ -160,13 +197,25 @@ var hold_fire := false
 
 func _ready() -> void:
 	randomize()
-	if _has_saved_setup:
-		player_names = _saved_names.duplicate()
-		player_hair = _saved_hair.duplicate()
-		player_shirt = _saved_shirt.duplicate()
-	player_sides = _next_player_sides.duplicate()
-	_next_player_sides = [0, int(player_sides[2]), int(player_sides[1])]
-	forts = Forts.new()
+	online_mode = Online.round_active() or Online.my_player > 0
+	if Online.round_active():
+		# scene reloaded for an online round (rematch/rejoin): the server owns
+		# the names, sides, starter and the map seed
+		_apply_online_players()
+		player_sides = [0, Online.side_of(1), Online.side_of(2)]
+		starting_player = Online.starter
+		current_player = Online.starter
+		var map_rng := RandomNumberGenerator.new()
+		map_rng.seed = Online.seed
+		forts = Forts.new(map_rng)
+	else:
+		if _has_saved_setup:
+			player_names = _saved_names.duplicate()
+			player_hair = _saved_hair.duplicate()
+			player_shirt = _saved_shirt.duplicate()
+		player_sides = _next_player_sides.duplicate()
+		_next_player_sides = [0, int(player_sides[2]), int(player_sides[1])]
+		forts = Forts.new()
 	sfx = Sfx.new()
 	add_child(sfx)
 
@@ -188,6 +237,12 @@ func _ready() -> void:
 
 	spawn_figures()      # the soldiers exist from the start: each player
 	# builds their fort around their own soldier at the centre of their half
+	_setup_online_signals()
+	if Online.round_active():
+		_apply_online_players()
+		_enter_online_round()
+		queue_redraw()
+		return
 	starting_player = _next_starter
 	_next_starter = 3 - starting_player   # alternate the starter next game
 	current_player = starting_player
@@ -201,6 +256,8 @@ func _ready() -> void:
 	)
 	var version := str(ProjectSettings.get_setting("application/config/version", "dev"))
 	start_title.text = "PIXEL BLASTER v%s" % version
+	if online_mode:
+		_set_start_mode(true)   # back in the online lobby (e.g. after a rejoin)
 	enter_handoff("", State.BUILD, true)
 	queue_redraw()
 
@@ -211,6 +268,8 @@ func _process(dt: float) -> void:
 	overlay_node.queue_redraw()
 	queue_redraw()
 	update_hud()
+	if online_mode and Online.can_build() and state == State.BUILD:
+		_online_flush_build_batches(dt)
 
 
 func _physics_process(dt: float) -> void:
@@ -257,19 +316,32 @@ func _physics_process(dt: float) -> void:
 
 	match state:
 		State.BUILD:
-			build_stroke()
+			if am_active():
+				build_stroke()
 		State.COMBAT:
-			combat_input(dt)
+			if am_active():
+				combat_input(dt)
+				_online_tick_active(dt)
+			elif online_mode:
+				_spectate_update(dt)
 		State.FLYING:
-			update_projectiles(dt)
-			if projectiles.is_empty() and end_timer >= 0.0:
-				end_timer -= dt
-				if end_timer <= 0.0:
-					end_timer = -1.0
-					if figs[current_player - 1].moves_left <= 0.0:
-						end_turn()
-					else:
-						state = State.COMBAT
+			if am_active():
+				update_projectiles(dt)
+				_online_tick_active(dt)
+				if projectiles.is_empty() and end_timer >= 0.0:
+					end_timer -= dt
+					if end_timer <= 0.0:
+						end_timer = -1.0
+						if figs[current_player - 1].moves_left <= 0.0:
+							end_turn()
+						else:
+							state = State.COMBAT
+							if online_mode:
+								# the full world after a shot heals any streamed
+								# update the server dropped as out-of-order
+								Online.sync_world(serialize_world())
+			elif online_mode:
+				update_projectiles_spectator(dt)
 		_:
 			pass
 
@@ -397,9 +469,9 @@ func build_ui() -> void:
 
 func build_start_screen() -> void:
 	ui_start = VBoxContainer.new()
-	ui_start.position = Vector2(140.0, 42.0)
+	ui_start.position = Vector2(140.0, 24.0)
 	ui_start.custom_minimum_size = Vector2(1000.0, 0.0)
-	ui_start.add_theme_constant_override("separation", 14)
+	ui_start.add_theme_constant_override("separation", 12)
 	ui_overlay.add_child(ui_start)
 	ui_start.visible = false
 
@@ -414,13 +486,37 @@ func build_start_screen() -> void:
 	start_info.add_theme_font_size_override("font_size", 20)
 	ui_start.add_child(start_info)
 
+	# --- mode choice: shared screen or online duel --------------------------
+	var mode_row := HBoxContainer.new()
+	mode_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	mode_row.add_theme_constant_override("separation", 20)
+	ui_start.add_child(mode_row)
+	local_mode_btn = make_ui_button("LOCAL GAME", Vector2(220.0, 52.0), 22)
+	local_mode_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	local_mode_btn.pressed.connect(_on_mode_local_pressed)
+	mode_row.add_child(local_mode_btn)
+	online_mode_btn = make_ui_button("PLAY ONLINE", Vector2(220.0, 52.0), 22)
+	online_mode_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	online_mode_btn.pressed.connect(_on_mode_online_pressed)
+	mode_row.add_child(online_mode_btn)
+
+	# --- local panel (hotseat): both players on this screen ------------------
+	local_panel = VBoxContainer.new()
+	ui_start.add_child(local_panel)
 	var names_row := HBoxContainer.new()
 	names_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	names_row.add_theme_constant_override("separation", 40)
-	ui_start.add_child(names_row)
+	local_panel.add_child(names_row)
 
 	p1_name_edit = make_player_column(names_row, 1)
 	p2_name_edit = make_player_column(names_row, 2)
+
+	# --- online panel: create or join a session -------------------------------
+	online_panel = VBoxContainer.new()
+	online_panel.visible = false
+	online_panel.add_theme_constant_override("separation", 10)
+	ui_start.add_child(online_panel)
+	build_online_panel()
 
 	start_btn = make_ui_button("START BUILDING", Vector2(320.0, 62.0), 24)
 	start_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -432,6 +528,188 @@ func build_start_screen() -> void:
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 18)
 	ui_start.add_child(hint)
+	online_hint = hint
+
+	_set_start_mode(online_mode)
+
+
+func build_online_panel() -> void:
+	online_status = Label.new()
+	online_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	online_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	online_status.add_theme_font_size_override("font_size", 20)
+	online_status.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	online_panel.add_child(online_status)
+
+	# your identity (sent with create/join)
+	var card := HBoxContainer.new()
+	card.alignment = BoxContainer.ALIGNMENT_CENTER
+	card.add_theme_constant_override("separation", 12)
+	online_panel.add_child(card)
+	online_preview = CharacterPreviewGd.new()
+	online_preview.setup(1, "You", player_hair_color(1), player_shirt_color(1), 1)
+	card.add_child(online_preview)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	card.add_child(col)
+	var label := Label.new()
+	label.text = "YOUR NAME"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 18)
+	col.add_child(label)
+	online_name_edit = LineEdit.new()
+	online_name_edit.placeholder_text = "Player"
+	online_name_edit.max_length = 16
+	online_name_edit.custom_minimum_size = Vector2(280.0, 42.0)
+	online_name_edit.add_theme_font_size_override("font_size", 22)
+	online_name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	online_name_edit.virtual_keyboard_enabled = true
+	col.add_child(online_name_edit)
+	online_hair = ColorChoiceGd.new()
+	online_hair.setup("HAIR", HAIR_OPTIONS, player_hair[1])
+	online_hair.selection_changed.connect(_on_online_style_changed)
+	col.add_child(online_hair)
+	online_shirt = ColorChoiceGd.new()
+	online_shirt.setup("T-SHIRT", SHIRT_OPTIONS, player_shirt[1])
+	online_shirt.selection_changed.connect(_on_online_style_changed)
+	col.add_child(online_shirt)
+
+	# create / join a session
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	online_panel.add_child(row)
+	create_btn = make_ui_button("CREATE SESSION", Vector2(220.0, 52.0), 20)
+	create_btn.pressed.connect(_on_create_session_pressed)
+	row.add_child(create_btn)
+	code_edit = LineEdit.new()
+	code_edit.placeholder_text = "CODE"
+	code_edit.max_length = 6
+	code_edit.custom_minimum_size = Vector2(150.0, 52.0)
+	code_edit.add_theme_font_size_override("font_size", 26)
+	code_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	code_edit.virtual_keyboard_enabled = true
+	code_edit.text_changed.connect(_on_code_text_changed)
+	code_edit.text_submitted.connect(func(_t): _on_join_session_pressed())
+	row.add_child(code_edit)
+	join_btn = make_ui_button("JOIN", Vector2(120.0, 52.0), 20)
+	join_btn.disabled = true
+	join_btn.pressed.connect(_on_join_session_pressed)
+	row.add_child(join_btn)
+	rejoin_btn = make_ui_button("REJOIN", Vector2(150.0, 52.0), 20)
+	rejoin_btn.visible = Online.has_saved_session()
+	rejoin_btn.pressed.connect(_on_rejoin_pressed)
+	row.add_child(rejoin_btn)
+
+	online_opponent = Label.new()
+	online_opponent.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	online_opponent.add_theme_font_size_override("font_size", 20)
+	online_opponent.add_theme_color_override("font_color", Color(0.7, 0.95, 0.8))
+	online_panel.add_child(online_opponent)
+
+	online_start_btn = make_ui_button("START GAME", Vector2(320.0, 62.0), 24)
+	online_start_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	online_start_btn.disabled = true
+	online_start_btn.pressed.connect(_on_online_start_pressed)
+	online_panel.add_child(online_start_btn)
+
+
+func _on_code_text_changed(text: String) -> void:
+	join_btn.disabled = text.strip_edges().length() != 6
+
+
+func _set_start_mode(online: bool) -> void:
+	local_panel.visible = not online
+	online_panel.visible = online
+	start_btn.visible = not online
+	online_mode = online
+	local_mode_btn.modulate = Color(0.55, 0.57, 0.64) if online else Color.WHITE
+	online_mode_btn.modulate = Color(0.55, 0.57, 0.64) if not online else Color.WHITE
+	if online:
+		# the hotseat instructions do not apply online — keep the start screen
+		# compact so every control stays inside the 1280×720 window
+		if _local_start_info.is_empty() and not start_info.text.is_empty():
+			_local_start_info = start_info.text
+		start_info.text = "Duel a friend on their own device — no account, just a 6-character session code."
+	elif not _local_start_info.is_empty():
+		start_info.text = _local_start_info
+	if online_hint != null:
+		online_hint.text = (
+			"Tab selects the name field; Up/Down or the mouse wheel changes colors."
+			if online else
+			"[ENTER] / START BUILDING    (Tab selects fields; arrows or Up/Down change colors)"
+		)
+	if online:
+		if Online.my_player > 0 and Online.players.has(Online.opponent_player()):
+			_set_online_opponent_label()
+			online_start_btn.disabled = not _online_both_present()
+		else:
+			online_status.text = "Connected — create a session or join with a code."
+		rejoin_btn.visible = Online.has_saved_session()
+
+
+func _online_both_present() -> bool:
+	return Online.players.has(1) and Online.players.has(2)
+
+
+func _set_online_opponent_label() -> void:
+	if not _online_both_present():
+		online_opponent.text = ""
+		return
+	var opp := Online.opponent_player()
+	var info: Dictionary = Online.players.get(opp, {})
+	online_opponent.text = "vs %s" % str(info.get("name", "Player %d" % opp))
+	online_start_btn.disabled = false
+
+
+func _on_mode_local_pressed() -> void:
+	_set_start_mode(false)
+
+
+func _on_mode_online_pressed() -> void:
+	_set_start_mode(true)
+	Online.connect_to_server()
+	if not Online.socket_up and Online.net.url.is_empty():
+		online_status.text = "No game server configured for this build — see README."
+
+
+func _on_online_style_changed(_index: int) -> void:
+	if online_preview != null:
+		online_preview.set_colors(online_hair.get_selected_color(), online_shirt.get_selected_color())
+
+
+func _online_identity() -> Dictionary:
+	var n := online_name_edit.text.strip_edges()
+	return {
+		"name": n if not n.is_empty() else "Player",
+		"hair": online_hair.get_selected_index(),
+		"shirt": online_shirt.get_selected_index(),
+	}
+
+
+func _on_create_session_pressed() -> void:
+	var id := _online_identity()
+	Online.create_session(str(id.name), int(id.hair), int(id.shirt))
+	online_status.text = "Creating a session…"
+
+
+func _on_join_session_pressed() -> void:
+	var code := code_edit.text.strip_edges().to_upper()
+	if code.length() != 6:
+		return
+	var id := _online_identity()
+	Online.join_session(code, str(id.name), int(id.hair), int(id.shirt))
+	online_status.text = "Joining session %s…" % code
+
+
+func _on_rejoin_pressed() -> void:
+	online_status.text = "Rejoining your session…"
+	Online.rejoin_saved()
+
+
+func _on_online_start_pressed() -> void:
+	if _online_both_present():
+		Online.start_game()
 
 
 func make_player_column(parent: Node, p: int) -> LineEdit:
@@ -464,7 +742,6 @@ func make_player_column(parent: Node, p: int) -> LineEdit:
 	edit.virtual_keyboard_enabled = true
 	edit.text_submitted.connect(_on_name_submitted.bind(p))
 	edit.text_changed.connect(_on_name_changed.bind(p))
-	edit.focus_entered.connect(_on_name_focus_entered.bind(edit))
 	edit.gui_input.connect(_on_name_gui_input.bind(edit))
 	col.add_child(edit)
 
@@ -610,16 +887,21 @@ func build_touch_controls() -> void:
 
 	# --- always-available utility buttons (top right) -----------------------
 	ui_top_controls = HBoxContainer.new()
-	ui_top_controls.position = Vector2(screen_w() - 396.0, 8.0)
 	ui_top_controls.add_theme_constant_override("separation", 8)
 	ui_controls.add_child(ui_top_controls)
 
 	fullscreen_btn = make_ui_button("FULLSCREEN", Vector2(128.0, 34.0), 13)
 	fullscreen_btn.pressed.connect(_toggle_fullscreen)
 	ui_top_controls.add_child(fullscreen_btn)
-	quit_btn = make_ui_button("QUIT", Vector2(72.0, 34.0), 13)
-	quit_btn.pressed.connect(get_tree().quit)
-	ui_top_controls.add_child(quit_btn)
+	# QUIT cannot close a browser tab, so it does nothing on the web — the
+	# button only exists in the desktop build
+	if not OS.has_feature("web"):
+		quit_btn = make_ui_button("QUIT", Vector2(72.0, 34.0), 13)
+		quit_btn.pressed.connect(get_tree().quit)
+		ui_top_controls.add_child(quit_btn)
+	# anchor the row to the corner: reclaim QUIT's slot when it is absent
+	ui_top_controls.position = Vector2(
+		screen_w() - 396.0 + (80.0 if quit_btn == null else 0.0), 8.0)
 
 	# --- continue / game-over action button --------------------------------
 	ui_continue_btn = make_ui_button("CONTINUE", Vector2(340.0, 68.0), 26)
@@ -749,7 +1031,7 @@ func _on_jump_pressed() -> void:
 	if state != State.COMBAT:
 		return
 	_dismiss_end_confirm()
-	figs[current_player - 1].try_jump(forts)
+	_do_jump()
 
 
 func _on_end_turn_pressed() -> void:
@@ -764,6 +1046,8 @@ func _on_done_pressed() -> void:
 
 
 func _on_start_pressed() -> void:
+	if online_mode:
+		return
 	if _on_start_screen and state == State.HANDOFF and enter_lock <= 0.0:
 		leave_handoff()
 
@@ -772,7 +1056,10 @@ func _on_continue_pressed() -> void:
 	if enter_lock > 0.0:
 		return
 	if state == State.GAMEOVER:
-		get_tree().reload_current_scene()
+		if online_mode:
+			_online_request_rematch()
+		else:
+			get_tree().reload_current_scene()
 	elif state == State.HANDOFF:
 		leave_handoff()
 
@@ -839,6 +1126,8 @@ func update_hud() -> void:
 				wname = "PICKAXE (10 moves/swing)"
 			hud_info.text = "angle %d    power %d    weapon: %s    moves left: %d" % [int(f.aim), int(f.power), wname, int(f.moves_left)]
 			hud_help.text = "Left circle: move/aim + outer power buttons    Right wheel: actions + FIRE/SWING    END TURN top right"
+			if online_mode and not am_active():
+				hud_help.text = "Watching %s play — your turn starts after theirs." % player_name(current_player)
 			if _end_confirm_timer >= 0.0:
 				if _end_confirm_timer > 0.0:
 					hud_confirm.text = "END TURN WITHOUT FIRING?    wait %.1f s" % _end_confirm_timer
@@ -943,25 +1232,11 @@ func _on_style_changed(_index: int, p: int) -> void:
 	previews[p].set_colors(hair_choices[p].get_selected_color(), shirt_choices[p].get_selected_color())
 
 
-func _show_virtual_keyboard(edit: LineEdit) -> void:
-	if edit == null or not edit.is_visible_in_tree() or not edit.has_focus():
-		return
-	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) or OS.has_feature("mobile") or OS.has_feature("web"):
-		var rect := Rect2(edit.global_position, edit.size)
-		DisplayServer.virtual_keyboard_show(
-			edit.text,
-			rect,
-			DisplayServer.KEYBOARD_TYPE_DEFAULT,
-			edit.max_length,
-			edit.caret_column,
-			edit.caret_column)
-
-
-func _hide_virtual_keyboard() -> void:
-	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) or OS.has_feature("mobile") or OS.has_feature("web"):
-		DisplayServer.virtual_keyboard_hide()
-
-
+## The virtual keyboard is driven purely by focus: the engine shows it
+## automatically whenever a LineEdit with virtual_keyboard_enabled gains focus
+## (on the web it does so via its hidden <input> next to the canvas). Calling
+## DisplayServer.virtual_keyboard_show() manually on top of that made Android
+## show the keyboard but never deliver the typed text to the field.
 func _activate_name_edit(edit: LineEdit, select_all_text: bool = false) -> void:
 	if not _on_start_screen or state != State.HANDOFF:
 		return
@@ -969,12 +1244,6 @@ func _activate_name_edit(edit: LineEdit, select_all_text: bool = false) -> void:
 		edit.grab_focus()
 	if select_all_text:
 		edit.select_all()
-	_show_virtual_keyboard(edit)
-
-
-func _on_name_focus_entered(edit: LineEdit) -> void:
-	if _on_start_screen and state == State.HANDOFF:
-		_show_virtual_keyboard(edit)
 
 
 func _on_name_gui_input(event: InputEvent, edit: LineEdit) -> void:
@@ -993,15 +1262,13 @@ func _on_name_submitted(_text: String, p: int) -> void:
 	if p == 1:
 		p2_name_edit.grab_focus()
 		p2_name_edit.select_all()
-		_show_virtual_keyboard(p2_name_edit)
 	elif enter_lock <= 0.0:
 		leave_handoff()
 
 
 func leave_handoff() -> void:
-	if _on_start_screen:
+	if _on_start_screen and not online_mode:
 		_apply_start_options()
-	_hide_virtual_keyboard()
 	_on_start_screen = false
 	ui_overlay.visible = false
 	ui_start.visible = false
@@ -1018,6 +1285,13 @@ func leave_handoff() -> void:
 	enter_lock = 0.35
 	var turn_player := _pending_turn_player
 	_pending_turn_player = 0
+	if online_mode:
+		# every online transition is driven by the server: after confirming
+		# our turn it broadcasts turn_start, which starts it locally
+		if turn_player > 0:
+			Online.confirm_turn()
+			_online_show_wait("GETTING READY…\n\nStarting your turn.")
+		return
 	match pending:
 		State.BUILD:
 			start_build()
@@ -1056,6 +1330,15 @@ func start_build() -> void:
 
 
 func finish_build() -> void:
+	if online_mode:
+		# the server decides what comes next: the other player's build turn,
+		# or the battle (it broadcasts battle_start + turn_start).
+		# build_done is deferred until every batch is acked — otherwise it
+		# could be processed before the last paint and lose those cells.
+		_online_build_finish = true
+		_online_flush_build_batches(1.0)
+		_online_maybe_finish_build()
+		return
 	fort_visible(current_player, false)       # hide the drawing before the handoff
 	enter_lock = 0.35
 	if current_player == starting_player:
@@ -1082,6 +1365,11 @@ func start_battle() -> void:
 
 func start_turn(p: int) -> void:
 	current_player = p
+	_spec_targets = [null, null]   # fresh turn: no spectator state pending
+	_spec_st = ""
+	_online_move_acc = 0.0
+	_online_jet_acc = 0.0
+	_online_move_time = 0.0
 	clear_touch_holds()
 	if end_turn_btn != null:
 		end_turn_btn.text = "END TURN"
@@ -1226,10 +1514,14 @@ func stamp_at(pt: Vector2, erase_mode: bool) -> void:
 					undos_left[current_player] -= 1
 					budgets[current_player] += refund
 					sfx.play("erase", -6.0, randf_range(0.95, 1.08), 45)
+					if online_mode:
+						_online_erase_batch.append([x, y])
 			elif budgets[current_player] >= 1 and forts.paint(x, y, current_player, 1):
 				budgets[current_player] -= 1
 				sfx.play("paint", -6.0, randf_range(0.95, 1.08), 45)
 				lift_fig_onto_forts(figs[current_player - 1])
+				if online_mode:
+					_online_paint_batch.append([x, y])
 
 
 # ---------------------------------------------------------------------------
@@ -1258,6 +1550,8 @@ func combat_input(dt: float) -> void:
 			var moved := f.walk(dir, minf(WALK_SPEED * dt, f.moves_left), forts)
 			f.moves_left = maxf(0.0, f.moves_left - moved)
 			_step_acc += moved
+			if online_mode:
+				_online_move_acc += moved
 			if _step_acc >= 22.0:
 				_step_acc = 0.0
 				sfx.play("step", -9.0, randf_range(0.85, 1.15), 90)
@@ -1278,6 +1572,8 @@ func combat_input(dt: float) -> void:
 			_jet_lock = false
 		jet_down = false
 	f.use_jetpack(jet_down, dt)
+	if online_mode and f.jet_active:
+		_online_jet_acc += dt
 	if f.jet_active:
 		sfx.start_loop("jetpack", "jetpack", -14.0, 1.0)
 	else:
@@ -1325,6 +1621,13 @@ func end_turn() -> void:
 	if state != State.COMBAT and state != State.FLYING:
 		return
 	var next_player := 3 - current_player
+	if online_mode:
+		_online_flush_counters()
+		_online_flush_build_batches(1.0)
+		Online.end_turn(serialize_world())
+		_online_show_wait("TURN OVER\n\nWaiting for %s to confirm the turn…" % player_name(next_player))
+		sfx.play("handoff", -5.0)
+		return
 	enter_handoff(
 		"TURN OVER\n\n%s has finished the turn.\nIt is now %s's turn.\n\n%s — press ENTER or CONFIRM TURN when ready." % [
 			player_name(current_player), player_name(next_player), player_name(next_player)],
@@ -1349,6 +1652,8 @@ func fire() -> void:
 		speed = f.power * CANNON_K
 	var p0 := f.muzzle() + dir * 8.0
 	projectiles.append(Projectile.new(f.weapon, p0, dir * speed, current_player))
+	if online_mode:
+		Online.fire(f.weapon, f.aim, f.power, p0, f.facing)
 	state = State.FLYING
 	f.jet_active = false
 	sfx.stop_loop("jetpack")
@@ -1375,11 +1680,15 @@ func swing_pickaxe(f: Figure) -> void:
 		# whiff: nothing within the pick's reach and cone — free swing animation
 		sfx.play("swing", -5.0, randf_range(0.9, 1.1))
 		effects.append({"kind": "swing", "pos": center, "ang": ang, "t": 0.0, "dur": 0.18})
+		if online_mode:
+			Online.pickaxe(cell)   # a whiff costs nothing — still shown to the peer
 		return
 	if f.moves_left < Figure.PICK_COST:
 		sfx.play("deny", -8.0)
 		return   # not enough move-budget left this turn
 	forts.clear_cell(cell.x, cell.y)
+	if online_mode:
+		Online.pickaxe(cell)
 	f.moves_left = maxf(0.0, f.moves_left - Figure.PICK_COST)
 	sfx.play("swing", -5.0, randf_range(0.9, 1.1))
 	sfx.play("dig", -3.0, randf_range(0.92, 1.08))
@@ -1467,6 +1776,7 @@ func explode_at(center: Vector2, radius: float) -> void:
 	# blast lethality: touching a soldier means the game is over. Fortification
 	# pixels between the blast and the soldier absorb 50% of the blast each,
 	# so this must be checked against the walls before they are destroyed.
+	_online_ignite_batch.clear()
 	var victims := []
 	for f in figs:
 		var reach := forts.attenuated_radius(center, f.center(), radius)
@@ -1507,6 +1817,23 @@ func explode_at(center: Vector2, radius: float) -> void:
 					dead_dist = d
 		if dead_loser != 0:
 			game_over(dead_loser)
+	# online: relay the whole blast to the opponent (the server validates the
+	# victim life counts and ends the game authoritatively when one hits 0)
+	if online_mode and am_active():
+		var vlist := []
+		for f in victims:
+			vlist.append({"p": f.player, "lives": lives[f.player], "vx": f.vx, "vy": f.vy})
+		var dcells := []
+		for c in damaged:
+			dcells.append([c.x, c.y])
+		Online.event_explode({
+			"pos": [center.x, center.y],
+			"radius": radius,
+			"destroyed": dcells,
+			"victims": vlist,
+			"ignited": _online_ignite_batch.duplicate(),
+		})
+	_online_ignite_batch.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -1531,6 +1858,14 @@ func ignite_barrel(id: int, push: Vector2) -> void:
 		"timer": BARREL_FUSE,
 		"fire_acc": 0.0,
 	})
+	if online_mode:
+		_online_ignite_batch.append({
+			"pos": [center.x, center.y],
+			"vel": [vel.x, vel.y],
+			"angle": float(burning_barrels.back()["angle"]),
+			"spin": float(burning_barrels.back()["spin"]),
+			"timer": BARREL_FUSE,
+		})
 	sfx.play("fire_rocket", -8.0, 1.35)
 	for i in range(6):
 		var a := randf() * TAU
@@ -1643,9 +1978,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match state:
 		State.HANDOFF:
-			if is_enter(k) and enter_lock <= 0.0:
+			if is_enter(k) and enter_lock <= 0.0 and (not online_mode or (ui_continue_btn != null and ui_continue_btn.visible)):
 				leave_handoff()
 		State.BUILD:
+			if not am_active():
+				return
 			if is_enter(k) and enter_lock <= 0.0:
 				finish_build()
 			elif k.keycode == KEY_1:
@@ -1655,12 +1992,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			elif k.keycode == KEY_3:
 				_select_brush(3)
 		State.COMBAT:
+			if not am_active():
+				return
 			if is_enter(k):
 				_try_end_turn()
 			elif k.keycode == KEY_SPACE and figs[current_player - 1].weapon == 2:
 				fire()   # pickaxe swings instantly, no charge countdown
 			elif k.keycode == KEY_SHIFT or k.physical_keycode == KEY_SHIFT:
-				figs[current_player - 1].try_jump(forts)
+				_do_jump()
 			elif k.keycode == KEY_1:
 				_select_weapon(0)
 			elif k.keycode == KEY_2:
@@ -1669,7 +2008,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				_select_weapon(2)
 		State.GAMEOVER:
 			if is_enter(k) and enter_lock <= 0.0:
-				get_tree().reload_current_scene()
+				if online_mode:
+					_online_request_rematch()
+				else:
+					get_tree().reload_current_scene()
 		_:
 			pass
 
@@ -1760,3 +2102,699 @@ func screen_w() -> float:
 
 func screen_h() -> float:
 	return Forts.GH * Forts.CELL
+
+
+# ---------------------------------------------------------------------------
+# online multiplayer (see /PROTOCOL.md)
+# ---------------------------------------------------------------------------
+
+## True while this client owns the simulation: local hotseat always, online
+## only during the player's own build/battle turn.
+func am_active() -> bool:
+	return not online_mode or Online.is_my_active_turn()
+
+
+func online_spec() -> bool:
+	return online_mode and not am_active()
+
+
+func _do_jump() -> void:
+	var f: Figure = figs[current_player - 1]
+	if f.try_jump(forts) and online_mode:
+		Online.jump()
+
+
+func _state_str() -> String:
+	match state:
+		State.BUILD:
+			return "BUILD"
+		State.FLYING:
+			return "FLYING"
+		State.GAMEOVER:
+			return "GAMEOVER"
+		_:
+			return "COMBAT"
+
+
+func _str_to_state(s: String) -> State:
+	match s:
+		"FLYING":
+			return State.FLYING
+		"GAMEOVER":
+			return State.GAMEOVER
+		"BUILD":
+			return State.BUILD
+		_:
+			return State.COMBAT
+
+
+func _apply_online_players() -> void:
+	for p in [1, 2]:
+		if Online.players.has(p) and Online.players[p] is Dictionary:
+			var info: Dictionary = Online.players[p]
+			player_names[p] = str(info.get("name", "Player %d" % p))
+			player_hair[p] = clampi(int(info.get("hair", 0)), 0, HAIR_OPTIONS.size() - 1)
+			player_shirt[p] = clampi(int(info.get("shirt", 0)), 0, SHIRT_OPTIONS.size() - 1)
+	for p in [1, 2]:
+		if figs.size() >= p:
+			var f: Figure = figs[p - 1]
+			f.display_name = player_name(p)
+			f.hair_color = player_hair_color(p)
+			f.shirt_color = player_shirt_color(p)
+			f.facing = 1 if player_on_left(p) else -1
+			f.queue_redraw()
+	_update_turn_indicator()
+
+
+func _setup_online_signals() -> void:
+	Online.socket_connected.connect(_on_online_socket_connected)
+	Online.socket_disconnected.connect(_on_online_socket_disconnected)
+	Online.session_created.connect(_on_online_session_created)
+	Online.session_joined.connect(_on_online_session_joined)
+	Online.player_joined.connect(_on_online_player_joined)
+	Online.player_left.connect(_on_online_player_left)
+	Online.player_back.connect(_on_online_player_back)
+	Online.round_started.connect(_on_online_round_started)
+	Online.peer_build_done.connect(_on_online_build_done)
+	Online.build_state.connect(_on_online_build_state)
+	Online.battle_start.connect(_on_online_battle_start)
+	Online.turn_end.connect(_on_online_turn_end)
+	Online.turn_offer.connect(_on_online_turn_offer)
+	Online.turn_start.connect(_on_online_turn_start)
+	Online.peer_fired.connect(_on_online_peer_fired)
+	Online.peer_pickaxed.connect(_on_online_peer_pickaxed)
+	Online.peer_snapshot.connect(_on_online_peer_snapshot)
+	Online.peer_exploded.connect(_on_online_peer_exploded)
+	Online.peer_world.connect(_on_online_peer_world)
+	Online.world_requested.connect(_on_online_world_requested)
+	Online.game_over.connect(_on_online_game_over)
+	Online.rematch_waiting.connect(_on_online_rematch_waiting)
+	Online.resumed.connect(_on_online_resumed)
+	Online.protocol_error.connect(_on_online_error)
+
+
+## Called from _ready when the scene (re)loads into a live online round.
+func _enter_online_round() -> void:
+	ui_overlay.visible = false
+	ui_start.visible = false
+	show_phase_controls("")
+	state = State.HANDOFF
+	_on_start_screen = false
+	match Online.phase:
+		"build":
+			_online_enter_build()
+		"battle":
+			if Online.battle_started:
+				_online_apply_battle_start()
+				if Online.awaiting_confirm:
+					if Online.turn_player != Online.my_player:
+						enter_handoff(
+							"YOUR TURN\n\n%s — press ENTER or CONFIRM TURN when ready." % player_name(Online.my_player),
+							State.COMBAT, false, true)
+					else:
+						_online_show_wait("Waiting for %s to take their turn…" % player_name(Online.turn_player))
+				elif Online.turn_player == Online.my_player:
+					_online_resume_active_turn()
+				else:
+					_online_spectate(Online.turn_player)
+			else:
+				_online_show_wait("Waiting for the battle to start…")
+		"gameover":
+			if Online.game_loser > 0:
+				game_over(Online.game_loser)
+		"lobby":
+			enter_handoff("", State.BUILD, true)
+			if online_mode:
+				_set_start_mode(true)
+
+
+func _online_show_wait(text: String) -> void:
+	state = State.HANDOFF
+	ui_overlay.visible = true
+	ui_start.visible = false
+	ui_text.visible = true
+	ui_text.position = Vector2(140.0, 120.0)
+	ui_text.text = text
+	if ui_continue_btn != null:
+		ui_continue_btn.visible = false
+	show_phase_controls("")
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _online_hide_wait() -> void:
+	ui_overlay.visible = false
+	if ui_continue_btn != null:
+		ui_continue_btn.visible = false
+
+
+# ---- build phase -------------------------------------------------------------
+
+## Both players build at the same time: as soon as the round starts, each
+## client paints its own fort on its own screen. The opponent's fort stays
+## hidden until the battle starts.
+func _online_enter_build() -> void:
+	if Online.build_done_me:
+		_online_show_wait("FORT DRAWN\n\nWaiting for %s and the battle…" % player_name(Online.opponent_player()))
+		return
+	current_player = Online.my_player
+	_online_hide_wait()
+	start_build()
+
+
+func _online_flush_build_batches(dt: float) -> void:
+	var painting_now: bool = state == State.BUILD and (
+		Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
+	_online_batch_acc += dt
+	if _online_paint_batch.is_empty() and _online_erase_batch.is_empty():
+		_online_batch_acc = 0.0
+		_online_maybe_finish_build()
+		return
+	# one build message in flight at a time: the server may process two
+	# rapid messages out of order (concurrent Lambda invocations), and the
+	# erase depends on the paint being applied first
+	if _online_build_inflight:
+		if Time.get_ticks_msec() - _online_build_sent_at > 2500:
+			_online_build_inflight = false   # ack-loss fallback
+		else:
+			return
+	if painting_now and _online_batch_acc < 0.3:
+		return
+	if not _online_paint_batch.is_empty():
+		Online.paint(_online_paint_batch.duplicate())
+		_online_paint_batch.clear()
+		_online_build_inflight = true
+		_online_build_sent_at = Time.get_ticks_msec()
+		_online_batch_acc = 0.0
+		return   # the erase batch waits for this paint to be acked
+	if not _online_erase_batch.is_empty():
+		Online.erase(_online_erase_batch.duplicate())
+		_online_erase_batch.clear()
+		_online_build_inflight = true
+		_online_build_sent_at = Time.get_ticks_msec()
+		_online_batch_acc = 0.0
+
+
+## Send build_done once every batch is acked (set by finish_build).
+func _online_maybe_finish_build() -> void:
+	if not _online_build_finish or not online_mode:
+		return
+	if _online_build_inflight or not _online_paint_batch.is_empty() or not _online_erase_batch.is_empty():
+		return
+	_online_build_finish = false
+	fort_visible(current_player, false)
+	Online.build_done(figs[current_player - 1].pos)
+	_online_show_wait("FORT DRAWN\n\nWaiting for %s to finish their fort…" % player_name(Online.opponent_player()))
+
+
+# ---- battle phase ------------------------------------------------------------
+
+func _online_apply_battle_start() -> void:
+	# paint both players' forts — the server's cell lists are authoritative;
+	# own cells are identical to the local ones (paint skips occupied cells)
+	for key in ["p1", "p2"]:
+		if Online.forts.has(key) and Online.forts[key] is Array:
+			var p := 1 if key == "p1" else 2
+			for c in Online.forts[key]:
+				forts.paint(int(c[0]), int(c[1]), p, 1)
+	# both soldiers stand where their builders left them (lifted on blocks)
+	for key in ["p1", "p2"]:
+		if Online.battle_figs.has(key) and Online.battle_figs[key] is Array:
+			var p := 1 if key == "p1" else 2
+			figs[p - 1].pos = Vector2(float(Online.battle_figs[key][0]), float(Online.battle_figs[key][1]))
+			figs[p - 1].position = figs[p - 1].pos
+	fort_visible(1, true)
+	fort_visible(2, true)
+	for f in figs:
+		f.visible = true
+		f.active = false
+	current_player = Online.starter
+	state = State.COMBAT
+	_online_hide_wait()
+	show_phase_controls("")
+	_update_turn_indicator()
+	sfx.play("battle", -5.0)
+
+
+func _online_spectate(p: int) -> void:
+	current_player = p
+	state = State.COMBAT
+	_online_hide_wait()
+	show_phase_controls("")
+	_update_turn_indicator()
+	for f in figs:
+		f.visible = true
+		f.active = (f.player == p)
+	fort_visible(1, true)
+	fort_visible(2, true)
+	sfx.play("handoff", -9.0, 1.18)
+
+
+## Resuming *my own* turn after a rejoin: budgets/positions already came with
+## the world snapshot — only the local controls need waking up.
+func _online_resume_active_turn() -> void:
+	_online_hide_wait()
+	state = State.COMBAT
+	current_player = Online.my_player
+	show_phase_controls("combat")
+	_sync_weapon_buttons()
+	_update_turn_indicator()
+	for f in figs:
+		f.active = (f.player == Online.my_player)
+	clear_touch_holds()
+	sfx.stop_loop("flight")
+	sfx.stop_loop("jetpack")
+
+
+## Spectator per-frame update: follow the authoritative phase and ease the
+## soldiers toward the streamed transient states.
+func _spectate_update(dt: float) -> void:
+	if _spec_st != "" and _spec_st != "GAMEOVER":
+		var want := _str_to_state(_spec_st)
+		if want != state:
+			state = want
+	var ease := 1.0 - exp(-12.0 * dt)
+	for i in range(figs.size()):
+		if i < _spec_targets.size() and _spec_targets[i] != null:
+			figs[i].apply_transient(_spec_targets[i], ease)
+			figs[i].active = (figs[i].player == current_player)
+
+
+## Spectator projectile flight: integrate locally, freeze at the impact point
+## and wait for the authoritative explosion event.
+func update_projectiles_spectator(dt: float) -> void:
+	for pr in projectiles:
+		pr.life += dt
+		if pr.kind == 1:
+			pr.vel.y += CANNON_G * dt
+		pr.pos += pr.vel * dt
+		if not pr.impacted and (pr.pos.x < 0.0 or pr.pos.x > screen_w() or forts.is_solid_at(pr.pos.x, pr.pos.y)):
+			pr.impacted = true
+			pr.impact_life = pr.life
+		if (pr.impacted and pr.life - pr.impact_life > 1.0) or pr.pos.y > screen_h() + 300.0 or (pr.kind == 0 and pr.life > 8.0):
+			pr.dead = true
+	projectiles = projectiles.filter(func(p): return not p.dead)
+	if projectiles.is_empty():
+		sfx.stop_loop("flight")
+	else:
+		var live: Projectile = projectiles[0]
+		if live.kind == 0:
+			sfx.set_loop_pitch("flight", 1.0)
+		else:
+			sfx.set_loop_pitch("flight", 1.0 + clampf(maxf(0.0, live.vel.y) / 500.0, 0.0, 1.4))
+
+
+## Per-frame online duties while this client is the active player: report the
+## walking/jetpack budgets and stream soldier snapshots (~15 Hz).
+func _online_tick_active(dt: float) -> void:
+	if not online_mode or not am_active():
+		return
+	_online_move_time += dt
+	if _online_move_acc > 0.0 and (_online_move_acc >= 8.0 or _online_move_time >= 0.2):
+		Online.move(_online_move_acc)
+		_online_move_acc = 0.0
+		_online_move_time = 0.0
+	if _online_jet_acc >= 0.15:
+		Online.jet(_online_jet_acc)
+		_online_jet_acc = 0.0
+	_snap_acc += dt
+	if _snap_acc >= 1.0 / 15.0:
+		_snap_acc = 0.0
+		var fig_arr := []
+		for f in figs:
+			fig_arr.append(f.to_dict())
+		Online.snapshot(Time.get_ticks_msec() * 0.001, _state_str(), fig_arr)
+
+
+func _online_flush_counters() -> void:
+	if _online_move_acc > 0.0:
+		Online.move(_online_move_acc)
+		_online_move_acc = 0.0
+	if _online_jet_acc > 0.0:
+		Online.jet(_online_jet_acc)
+		_online_jet_acc = 0.0
+
+
+# ---- world (de)serialization ---------------------------------------------------
+
+func serialize_world() -> Dictionary:
+	var fig_arr := []
+	for f in figs:
+		fig_arr.append(f.to_dict())
+	var burn_arr := []
+	for b in burning_barrels:
+		var bp: Vector2 = b["pos"]
+		var bv: Vector2 = b["vel"]
+		burn_arr.append({
+			"pos": [bp.x, bp.y],
+			"vel": [bv.x, bv.y],
+			"angle": float(b["angle"]),
+			"spin": float(b["spin"]),
+			"timer": float(b["timer"]),
+		})
+	return {
+		"cp": current_player,
+		"st": _state_str(),
+		"sol": forts.pack_sol(),
+		"p1": forts.own_cells(1),
+		"p2": forts.own_cells(2),
+		"rock": forts.rock_cells(),
+		"bar": forts.barrel_cells(),
+		"figs": fig_arr,
+		"lives": [lives[1], lives[2]],
+		"burn": burn_arr,
+	}
+
+
+func apply_world(w: Dictionary) -> void:
+	if not (w is Dictionary) or w.is_empty():
+		return
+	forts.apply_world(w)
+	if w.has("figs") and w["figs"] is Array and w["figs"].size() == 2:
+		for i in range(2):
+			figs[i].from_dict(w["figs"][i])
+	if w.has("lives") and w["lives"] is Array and w["lives"].size() == 2:
+		lives = [0, int(w["lives"][0]), int(w["lives"][1])]
+	if w.has("cp"):
+		current_player = int(w["cp"])
+	burning_barrels.clear()
+	if w.has("burn") and w["burn"] is Array:
+		for b in w["burn"]:
+			burning_barrels.append({
+				"pos": Vector2(float(b["pos"][0]), float(b["pos"][1])),
+				"vel": Vector2(float(b["vel"][0]), float(b["vel"][1])),
+				"angle": float(b["angle"]),
+				"spin": float(b["spin"]),
+				"timer": float(b["timer"]),
+				"fire_acc": 0.0,
+			})
+	projectiles.clear()
+	_update_turn_indicator()
+	queue_redraw()
+
+
+# ---- online signal handlers ------------------------------------------------------
+
+func _on_online_socket_connected() -> void:
+	if _on_start_screen and online_mode:
+		online_status.text = "Connected — create a session or join with a code."
+
+
+func _on_online_socket_disconnected() -> void:
+	if _on_start_screen and online_mode:
+		online_status.text = "Connection lost — reconnecting…"
+	elif online_mode and Online.round_active() and not am_active():
+		_online_show_wait("Connection lost — reconnecting…")
+
+
+func _on_online_session_created(session_id: String) -> void:
+	if _on_start_screen:
+		online_status.text = "SESSION CODE:  %s\nGive the code to your opponent — they enter it with JOIN." % session_id
+		online_start_btn.disabled = true
+		rejoin_btn.visible = false
+
+
+func _on_online_session_joined(session_id: String) -> void:
+	if _on_start_screen:
+		online_status.text = "Joined session %s — waiting for the host to start." % session_id
+		_set_online_opponent_label()
+
+
+func _on_online_player_joined(_info: Dictionary) -> void:
+	if _on_start_screen:
+		online_status.text = "SESSION CODE:  %s\nBoth players are here — START GAME!" % Online.session_id
+		_set_online_opponent_label()
+		online_start_btn.disabled = false
+
+
+func _on_online_player_left() -> void:
+	if online_mode and Online.round_active() and not am_active():
+		_online_show_wait("%s disconnected — waiting for them to rejoin…\n(the session stays alive for 2 hours)" % player_name(Online.opponent_player()))
+
+
+func _on_online_player_back() -> void:
+	if online_mode and Online.phase == "battle" and not am_active() and not Online.awaiting_confirm:
+		_online_spectate(Online.turn_player)
+
+
+func _on_online_round_started() -> void:
+	online_mode = true
+	get_tree().reload_current_scene()   # _ready picks up Online's round state
+
+
+func _on_online_build_done(_p: int) -> void:
+	# either player handed their fort in — informational only: the battle
+	# starts on its own once both have (battle_start), and a modal notice
+	# would block the still-painting player
+	pass
+
+
+func _on_online_build_state(budget: int, undo_used: int) -> void:
+	if not online_mode:
+		return
+	_online_build_inflight = false   # queued batches may go out now
+	budgets[Online.my_player] = budget
+	undos_left[Online.my_player] = UNDO_LIMIT - undo_used
+	_online_flush_build_batches(0.0)
+	_online_maybe_finish_build()
+
+
+func _on_online_battle_start(forts: Dictionary, figs_pos: Dictionary) -> void:
+	if not online_mode:
+		return
+	Online.forts = forts
+	Online.battle_figs = figs_pos
+	_online_apply_battle_start()
+
+
+func _on_online_turn_end(_ended_by: int) -> void:
+	# purely informational: the ender already shows a waiting overlay and the
+	# offered player immediately receives turn_offer — nothing to do here
+	pass
+
+
+func _on_online_turn_offer(p: int, world: Dictionary) -> void:
+	if not online_mode or p != Online.my_player:
+		return
+	apply_world(world)
+	current_player = p
+	enter_handoff(
+		"YOUR TURN\n\n%s — press ENTER or CONFIRM TURN when ready." % player_name(p),
+		State.COMBAT, false, true)
+
+
+func _on_online_turn_start(p: int) -> void:
+	if not online_mode:
+		return
+	if p == Online.my_player:
+		_online_hide_wait()
+		fort_visible(1, true)
+		fort_visible(2, true)
+		for f in figs:
+			f.visible = true
+		start_turn(p)
+		if ui_continue_btn != null:
+			ui_continue_btn.disabled = false
+		Online.sync_world(serialize_world())   # baseline world for rejoins
+	else:
+		_online_spectate(p)
+
+
+func _on_online_peer_fired(m: Dictionary) -> void:
+	if not online_mode:
+		return
+	var w := int(m.get("w", 0))
+	var pwr := float(m.get("pwr", 70.0))
+	var ang := deg_to_rad(float(m.get("ang", 45.0)))
+	var fc := int(m.get("fc", 1))
+	var speed := ROCKET_SPEED
+	if w == 1:
+		speed = pwr * CANNON_K
+	var o: Array = m.get("o", [0.0, 0.0])
+	var origin := Vector2(float(o[0]), float(o[1]))
+	var dir := Vector2(cos(ang) * fc, -sin(ang))
+	projectiles.append(Projectile.new(w, origin, dir * speed, Online.opponent_player()))
+	state = State.FLYING
+	if w == 0:
+		sfx.play("fire_rocket", -3.0, randf_range(0.95, 1.05))
+		sfx.start_loop("flight", "rocket_fly", -12.0, 1.0)
+	else:
+		sfx.play("fire_cannon", -2.0, 0.85 + 0.25 * (pwr / 100.0))
+		sfx.start_loop("flight", "cannon_fall", -12.0, 1.0)
+
+
+func _on_online_peer_pickaxed(m: Dictionary) -> void:
+	if not online_mode:
+		return
+	var f: Figure = figs[Online.opponent_player() - 1]
+	var center := Vector2(f.pos.x, f.pos.y - 12.0)
+	sfx.play("swing", -5.0, randf_range(0.9, 1.1))
+	effects.append({"kind": "swing", "pos": center, "ang": f.aim_dir().angle(), "t": 0.0, "dur": 0.18})
+	var cell_v = m.get("cell", null)
+	if cell_v != null and cell_v is Array:
+		var cx := int(cell_v[0])
+		var cy := int(cell_v[1])
+		forts.clear_cell(cx, cy)
+		sfx.play("dig", -3.0, randf_range(0.92, 1.08))
+		var cc := Vector2((cx + 0.5) * Forts.CELL, (cy + 0.5) * Forts.CELL)
+		for i in range(7):
+			var a := randf() * TAU
+			var sp := 40.0 + randf() * 90.0
+			effects.append({"kind": "spark", "pos": cc, "vel": Vector2(cos(a), sin(a)) * sp, "t": 0.0, "dur": 0.3 + randf() * 0.2})
+
+
+func _on_online_peer_snapshot(m: Dictionary) -> void:
+	if not online_mode:
+		return
+	var figs_in = m.get("figs", [])
+	if figs_in is Array and figs_in.size() == 2:
+		_spec_targets[0] = figs_in[0]
+		_spec_targets[1] = figs_in[1]
+	_spec_st = str(m.get("st", "COMBAT"))
+
+
+func _on_online_peer_exploded(m: Dictionary) -> void:
+	if not online_mode:
+		return
+	projectiles.clear()   # the shot that caused this blast has resolved
+	sfx.stop_loop("flight")
+	var pos_v: Array = m.get("pos", [0.0, 0.0])
+	var center := Vector2(float(pos_v[0]), float(pos_v[1]))
+	var radius := float(m.get("radius", 30.0))
+	var damaged := []
+	var destroyed = m.get("destroyed", [])
+	if destroyed is Array:
+		for c in destroyed:
+			var cx := int(c[0])
+			var cy := int(c[1])
+			if forts.is_cell_solid(cx, cy):
+				forts.clear_cell(cx, cy)
+				damaged.append(Vector2i(cx, cy))
+	if not damaged.is_empty():
+		effects.append({"kind": "damage", "cells": damaged, "t": 0.0, "dur": DAMAGE_SHOW_DUR})
+	if radius >= 38.0:
+		sfx.play("explosion", 0.0, randf_range(0.80, 0.90))
+	else:
+		sfx.play("explosion", -2.0, randf_range(1.05, 1.20))
+	effects.append({"kind": "blast", "pos": center, "r": radius, "t": 0.0, "dur": BLAST_DUR})
+	for i in range(10):
+		var a := randf() * TAU
+		var sp := 60.0 + randf() * 160.0
+		_spawn_ember(center + Vector2(randf() - 0.5, randf() - 0.5) * 6.0, Vector2(cos(a), sin(a)) * sp, 0.4 + randf() * 0.3)
+	var victims = m.get("victims", [])
+	if victims is Array:
+		for v in victims:
+			var p := int(v.get("p", 0))
+			if p != 1 and p != 2:
+				continue
+			lives[p] = clampi(int(v.get("lives", lives[p])), 0, START_LIVES)
+			var f: Figure = figs[p - 1]
+			f.hurt_timer = Figure.HURT_DURATION
+			var vv: Array = v.get("v", [0.0, 0.0])
+			f.vx = float(vv[0])
+			f.vy = float(vv[1])
+			f.grounded = false
+			f.jet_active = false
+			sfx.play("hurt", -3.0, randf_range(0.95, 1.05))
+	var ignited = m.get("ignited", [])
+	if ignited is Array:
+		for b in ignited:
+			var bp: Array = b.get("pos", [0.0, 0.0])
+			var bv: Array = b.get("vel", [0.0, 0.0])
+			burning_barrels.append({
+				"pos": Vector2(float(bp[0]), float(bp[1])),
+				"vel": Vector2(float(bv[0]), float(bv[1])),
+				"angle": float(b.get("angle", 0.0)),
+				"spin": float(b.get("spin", 0.0)),
+				"timer": float(b.get("timer", BARREL_FUSE)),
+				"fire_acc": 0.0,
+			})
+		sfx.play("fire_rocket", -8.0, 1.35)
+	# a barrel blast also finishes the burning barrel that caused it
+	for b in burning_barrels:
+		var bp: Vector2 = b["pos"]
+		if bp.distance_to(center) <= 60.0 and float(b.get("timer", 1.0)) <= 0.35:
+			b["dead"] = true
+			break
+	burning_barrels = burning_barrels.filter(func(b): return not b.get("dead", false))
+
+
+func _on_online_peer_world(w: Dictionary) -> void:
+	if not online_mode or not (w is Dictionary):
+		return
+	apply_world(w)
+
+
+func _on_online_world_requested() -> void:
+	if online_mode and am_active():
+		Online.sync_world(serialize_world())
+
+
+func _on_online_game_over(loser: int, _winner: int) -> void:
+	if not online_mode:
+		return
+	if state == State.GAMEOVER and self.loser == loser:
+		return   # the local simulation already showed this
+	game_over(loser)
+
+
+func _on_online_rematch_waiting() -> void:
+	if online_mode and state == State.GAMEOVER and not Online.rematch_asked:
+		if ui_continue_btn != null:
+			ui_continue_btn.text = "PLAY AGAIN — opponent is ready!"
+
+
+func _online_request_rematch() -> void:
+	if Online.rematch_asked:
+		return
+	Online.rematch()
+	if ui_continue_btn != null:
+		ui_continue_btn.text = "WAITING FOR OPPONENT…"
+		ui_continue_btn.disabled = true
+
+
+func _on_online_resumed(m: Dictionary) -> void:
+	if not online_mode:
+		return
+	if not Online.round_active():
+		# back in the lobby (e.g. session expired) — show the start screen
+		get_tree().reload_current_scene()
+		return
+	match Online.phase:
+		"build":
+			var build: Dictionary = m.get("build", {})
+			budgets[Online.my_player] = int(build.get("budget", BUILD_BUDGET))
+			undos_left[Online.my_player] = UNDO_LIMIT - int(build.get("undoUsed", 0))
+			if Online.can_build():
+				var mine = build.get("yourCells", [])
+				if mine is Array:
+					for c in mine:
+						forts.paint(int(c[0]), int(c[1]), Online.my_player, 1)
+				lift_fig_onto_forts(figs[Online.my_player - 1])
+			_online_enter_build()
+		"battle":
+			if Online.awaiting_confirm:
+				if Online.turn_player != Online.my_player:
+					enter_handoff(
+						"YOUR TURN\n\n%s — press ENTER or CONFIRM TURN when ready." % player_name(Online.my_player),
+						State.COMBAT, false, true)
+				else:
+					_online_show_wait("Waiting for %s to take their turn…" % player_name(Online.turn_player))
+			elif Online.turn_player == Online.my_player:
+				_online_resume_active_turn()
+			else:
+				_online_spectate(Online.turn_player)
+		"gameover":
+			if Online.game_loser > 0:
+				game_over(Online.game_loser)
+		"lobby":
+			get_tree().reload_current_scene()
+
+
+func _on_online_error(code: String, message: String) -> void:
+	push_warning("online: %s (%s)" % [message, code])
+	_online_build_inflight = false   # a rejected build batch never gets an ack
+	if _on_start_screen and online_mode:
+		online_status.text = "⚠ %s" % message
+		if code == "session_not_found" and not Online.round_active():
+			rejoin_btn.visible = Online.has_saved_session()

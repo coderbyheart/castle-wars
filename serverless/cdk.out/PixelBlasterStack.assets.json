@@ -1,0 +1,36 @@
+{
+  "version": "55.0.0",
+  "files": {
+    "8b69084a6c3b6f86e5b7a98e4b8342ad00ed9b3330953693021cf8ecf7790133": {
+      "displayName": "SocketHandler/Code",
+      "source": {
+        "path": "asset.8b69084a6c3b6f86e5b7a98e4b8342ad00ed9b3330953693021cf8ecf7790133",
+        "packaging": "zip"
+      },
+      "destinations": {
+        "014132439428-eu-north-1-1f323f68": {
+          "bucketName": "cdk-hnb659fds-assets-014132439428-eu-north-1",
+          "objectKey": "8b69084a6c3b6f86e5b7a98e4b8342ad00ed9b3330953693021cf8ecf7790133.zip",
+          "region": "eu-north-1",
+          "assumeRoleArn": "arn:${AWS::Partition}:iam::014132439428:role/cdk-hnb659fds-file-publishing-role-014132439428-eu-north-1"
+        }
+      }
+    },
+    "1625d25df65cc8268c2a9a248285bd1e0851959b240ea5c2d566e747e4ae0263": {
+      "displayName": "PixelBlasterStack Template",
+      "source": {
+        "path": "PixelBlasterStack.template.json",
+        "packaging": "file"
+      },
+      "destinations": {
+        "014132439428-eu-north-1-d306d714": {
+          "bucketName": "cdk-hnb659fds-assets-014132439428-eu-north-1",
+          "objectKey": "1625d25df65cc8268c2a9a248285bd1e0851959b240ea5c2d566e747e4ae0263.json",
+          "region": "eu-north-1",
+          "assumeRoleArn": "arn:${AWS::Partition}:iam::014132439428:role/cdk-hnb659fds-file-publishing-role-014132439428-eu-north-1"
+        }
+      }
+    }
+  },
+  "dockerImages": {}
+}

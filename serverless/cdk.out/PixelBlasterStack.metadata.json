@@ -1,0 +1,425 @@
+{
+  "/PixelBlasterStack": [
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    },
+    {
+      "type": "aws:cdk:warning",
+      "data": "When using NODEJS_LATEST the runtime version may change as new runtimes are released, this may affect the availability of packages shipped with the environment. Ensure that any external dependencies are available through layers or specify a specific runtime version. [ack: @aws-cdk/aws-lambda-nodejs:variableRuntimeExternals]",
+      "trace": [
+        "Annotations.addMessage (/home/m/git/blaster/serverless/node_modules/aws-cdk-lib/core/lib/annotations.js:1:4179)",
+        "Annotations.addWarningV2 (/home/m/git/blaster/serverless/node_modules/aws-cdk-lib/core/lib/annotations.js:1:2785)",
+        "new Bundling2 (/home/m/git/blaster/serverless/node_modules/aws-cdk-lib/aws-lambda-nodejs/lib/bundling.js:1:11567)",
+        "Bundling2.bundle (/home/m/git/blaster/serverless/node_modules/aws-cdk-lib/aws-lambda-nodejs/lib/bundling.js:1:7843)",
+        "new NodejsFunction (/home/m/git/blaster/serverless/node_modules/aws-cdk-lib/aws-lambda-nodejs/lib/function.js:1:3742)",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:51:26)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "Object.<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "Module._compile (node:internal/modules/cjs/loader:1968:14)",
+        "Object.transformer (/home/m/git/blaster/serverless/node_modules/tsx/dist/register-DMa41sX9.cjs:22:2292)",
+        "Module.load (node:internal/modules/cjs/loader:1690:32)",
+        "Module._load (node:internal/modules/cjs/loader:1480:12)",
+        "wrapModuleLoad (node:internal/modules/cjs/loader:261:19)",
+        "loadCJSModuleWithModuleLoad (node:internal/modules/esm/translators:377:15)",
+        "ModuleWrap.<anonymous> (node:internal/modules/esm/translators:249:9)",
+        "#evaluateSync (node:internal/modules/esm/module_job:702:24)",
+        "ModuleJobSync.run (node:internal/modules/esm/module_job:687:25)",
+        "node:internal/modules/esm/loader:698:42"
+      ]
+    },
+    {
+      "type": "aws:cdk:templateFile",
+      "data": "PixelBlasterStack.template.json"
+    }
+  ],
+  "/PixelBlasterStack/WebSocketUrl": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "WebSocketUrl"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:122:5)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/WebUrl": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "WebUrl"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:126:5)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/WebBucketName": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "WebBucketName"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:130:5)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/DistributionId": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "DistributionId"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:134:5)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/BootstrapVersion": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "BootstrapVersion"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...aws-cdk-lib...",
+        "(no user code in 10 frames, use --stack-trace-limit to capture more)"
+      ]
+    }
+  ],
+  "/PixelBlasterStack/CheckBootstrapVersion": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "CheckBootstrapVersion"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...aws-cdk-lib...",
+        "(no user code in 10 frames, use --stack-trace-limit to capture more)"
+      ]
+    }
+  ],
+  "/PixelBlasterStack/Sessions/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "Sessions8896A56D"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new Table2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:26:27)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/Connections/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "Connections827CEF2F"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new Table2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:37:30)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/SocketHandlerLogs/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "SocketHandlerLogs2639386F"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new LogGroup2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:47:28)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/SocketHandler/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "SocketHandlerBE009A32"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new NodejsFunction in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:51:26)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/GameWebSocketApi/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "GameWebSocketApiD1AC921A"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new WebSocketApi2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:74:17)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/GameStage/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "GameStage586C4521"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new WebSocketStage2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:80:19)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/WebBucket/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "WebBucket12880F5B"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new Bucket2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:100:23)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/WebDistribution/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "WebDistribution59C46482"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new Distribution2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:107:26)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/CDKMetadata/Default": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "CDKMetadata"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...aws-cdk-lib, node internals...",
+        "(no user code in 10 frames, use --stack-trace-limit to capture more)"
+      ]
+    }
+  ],
+  "/PixelBlasterStack/SocketHandler/ServiceRole/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "SocketHandlerServiceRole1D513DCF"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new NodejsFunction in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:51:26)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals, tsx..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/GameWebSocketApi/$connect-Route/SocketIntegration-Permission": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "GameWebSocketApiconnectRouteSocketIntegrationPermission052F93F8"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new WebSocketApi2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:74:17)"
+      ]
+    }
+  ],
+  "/PixelBlasterStack/GameWebSocketApi/$connect-Route/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "GameWebSocketApiconnectRouteC8D3B859"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new WebSocketApi2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:74:17)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/GameWebSocketApi/$disconnect-Route/SocketIntegration-Permission": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "GameWebSocketApidisconnectRouteSocketIntegrationPermission47DDDD70"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new WebSocketApi2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:74:17)"
+      ]
+    }
+  ],
+  "/PixelBlasterStack/GameWebSocketApi/$disconnect-Route/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "GameWebSocketApidisconnectRouteC8B02477"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new WebSocketApi2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:74:17)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/GameWebSocketApi/$default-Route/SocketIntegration-Permission": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "GameWebSocketApidefaultRouteSocketIntegrationPermission652133D9"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new WebSocketApi2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:74:17)"
+      ]
+    }
+  ],
+  "/PixelBlasterStack/GameWebSocketApi/$default-Route/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "GameWebSocketApidefaultRoute074205CB"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new WebSocketApi2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:74:17)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)",
+        "...node internals..."
+      ]
+    }
+  ],
+  "/PixelBlasterStack/WebBucket/Policy/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "WebBucketPolicy95D08FAA"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new Bucket2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:100:23)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)"
+      ]
+    }
+  ],
+  "/PixelBlasterStack/SocketHandler/ServiceRole/DefaultPolicy/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "SocketHandlerServiceRoleDefaultPolicy2940A4B8"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...aws-cdk-lib...",
+        "(no user code in 10 frames, use --stack-trace-limit to capture more)"
+      ]
+    }
+  ],
+  "/PixelBlasterStack/GameWebSocketApi/$connect-Route/SocketIntegration/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "GameWebSocketApiconnectRouteSocketIntegration6794F4EC"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new WebSocketApi2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:74:17)"
+      ]
+    }
+  ],
+  "/PixelBlasterStack/WebDistribution/Origin1/S3OriginAccessControl/Resource": [
+    {
+      "type": "aws:cdk:logicalId",
+      "data": "WebDistributionOrigin1S3OriginAccessControl83AD2F73"
+    },
+    {
+      "type": "aws:cdk:creationStack",
+      "data": [
+        "...new Distribution2 in aws-cdk-lib...",
+        "new PixelBlasterStack (/home/m/git/blaster/serverless/lib/pixel-blaster-stack.ts:107:26)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:13:1)",
+        "<anonymous> (/home/m/git/blaster/serverless/bin/app.ts:18:2)"
+      ]
+    }
+  ]
+}

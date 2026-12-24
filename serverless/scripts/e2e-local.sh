@@ -29,7 +29,7 @@ npm run --silent typecheck || fail "typecheck failed"
 npm test -- --silent || fail "engine unit tests failed"
 
 echo "==> protocol smoke test (two scripted ws clients)"
-PORT=$PORT "$TSX" src/dev/server.ts > "$LOG_DIR/e2e-server.log" 2>&1 &
+PORT=$PORT DEV_DEBUG=1 "$TSX" src/dev/server.ts > "$LOG_DIR/e2e-server.log" 2>&1 &
 SERVER_PID=$!
 trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
 # wait for the port instead of a fixed sleep — tsx boot time varies (CI runners)
@@ -46,10 +46,10 @@ rm -f "$LOG_DIR/pb-e2e-code"
 "$GODOT_BIN" --headless --path "$PWD/.." --import > "$LOG_DIR/e2e-import.log" 2>&1 \
   || { tail -20 "$LOG_DIR/e2e-import.log" >&2; fail "godot --import failed"; }
 GAME_URL="ws://localhost:$PORT"
-timeout -k 5 150 "$GODOT_BIN" --headless --path "$PWD/.." res://tests/online_e2e.tscn -- --role=host --server="$GAME_URL" > "$LOG_DIR/e2e-host.log" 2>&1 &
+E2E_TRACE=1 timeout -k 5 150 "$GODOT_BIN" --headless --path "$PWD/.." res://tests/online_e2e.tscn -- --role=host --server="$GAME_URL" > "$LOG_DIR/e2e-host.log" 2>&1 &
 HOST_PID=$!
 sleep 2
-timeout -k 5 150 "$GODOT_BIN" --headless --path "$PWD/.." res://tests/online_e2e.tscn -- --role=guest --server="$GAME_URL" > "$LOG_DIR/e2e-guest.log" 2>&1 &
+E2E_TRACE=1 timeout -k 5 150 "$GODOT_BIN" --headless --path "$PWD/.." res://tests/online_e2e.tscn -- --role=guest --server="$GAME_URL" > "$LOG_DIR/e2e-guest.log" 2>&1 &
 GUEST_PID=$!
 
 HOST_RC=0
@@ -58,8 +58,11 @@ wait $HOST_PID || HOST_RC=$?
 wait $GUEST_PID || GUEST_RC=$?
 
 if [[ $HOST_RC -ne 0 || $GUEST_RC -ne 0 ]]; then
-  tail -40 "$LOG_DIR/e2e-host.log" >&2 || true
-  tail -40 "$LOG_DIR/e2e-guest.log" >&2 || true
+  tail -80 "$LOG_DIR/e2e-host.log" >&2 || true
+  tail -80 "$LOG_DIR/e2e-guest.log" >&2 || true
+  echo "---- server (protocol-relevant lines) ----" >&2
+  grep -E "end_turn|turn_end|turn_offer|turn_start|confirm|ERR |error|closed|disconnected" "$LOG_DIR/e2e-server.log" 2>/dev/null | tail -40 >&2 || true
+  echo "---- server (last lines) ----" >&2
   tail -15 "$LOG_DIR/e2e-server.log" >&2 || true
   fail "headless match failed (host=$HOST_RC guest=$GUEST_RC)"
 fi

@@ -48,7 +48,10 @@ func _ready() -> void:
 			fail("protocol error %s: %s" % [code, msg]))
 	if OS.get_environment("E2E_TRACE") != "":
 		Online.net.message.connect(func(m):
-			print("e2e[%s] << %s   (my_player=%d)" % [role, str(m.get("type", "?")), Online.my_player]))
+			var t := str(m.get("type", "?"))
+			if t != "snapshot" and t != "pong" and t != "world":
+				print("e2e[%s] << %s   (my_player=%d, ac=%s, tp=%d)" % [
+					role, t, Online.my_player, str(Online.awaiting_confirm), Online.turn_player]))
 
 	_run.call_deferred()
 

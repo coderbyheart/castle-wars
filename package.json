@@ -11,6 +11,7 @@
     "prepare": "husky",
     "lint": "oxlint",
     "format": "oxfmt --write",
+    "format:check": "oxfmt --check",
     "release": "semantic-release"
   },
   "devDependencies": {

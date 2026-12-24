@@ -22,17 +22,21 @@ GODOT_BIN="${GODOT:-$(command -v godot || true)}"
 TSX="./node_modules/.bin/tsx"
 [[ -x "$TSX" ]] || { echo "run 'npm install' first" >&2; exit 1; }
 
+# log directory; created (not assumed) so this also runs on CI runners
+LOG_DIR="${E2E_LOG_DIR:-/tmp/opencode}"
+mkdir -p "$LOG_DIR"
+
 fail() { printf '\033[1;31mE2E FAILED:\033[0m %s\n' "$*" >&2; exit 1; }
 
 echo "==> protocol smoke test against $URL"
 SMOK_URL="$URL" "$TSX" scripts/protocol-smoke.ts || fail "protocol smoke test failed"
 
 echo "==> headless match against $URL (two real game clients)"
-rm -f /tmp/opencode/pb-e2e-code
-timeout -k 5 180 "$GODOT_BIN" --headless --path "$PWD/.." res://tests/online_e2e.tscn -- --role=host --server="$URL" > /tmp/opencode/e2e-host.log 2>&1 &
+rm -f "$LOG_DIR/pb-e2e-code"
+timeout -k 5 180 "$GODOT_BIN" --headless --path "$PWD/.." res://tests/online_e2e.tscn -- --role=host --server="$URL" > "$LOG_DIR/e2e-host.log" 2>&1 &
 HOST_PID=$!
 sleep 3
-timeout -k 5 180 "$GODOT_BIN" --headless --path "$PWD/.." res://tests/online_e2e.tscn -- --role=guest --server="$URL" > /tmp/opencode/e2e-guest.log 2>&1 &
+timeout -k 5 180 "$GODOT_BIN" --headless --path "$PWD/.." res://tests/online_e2e.tscn -- --role=guest --server="$URL" > "$LOG_DIR/e2e-guest.log" 2>&1 &
 GUEST_PID=$!
 
 HOST_RC=0
@@ -41,8 +45,8 @@ wait $HOST_PID || HOST_RC=$?
 wait $GUEST_PID || GUEST_RC=$?
 
 if [[ $HOST_RC -ne 0 || $GUEST_RC -ne 0 ]]; then
-  tail -40 /tmp/opencode/e2e-host.log >&2 || true
-  tail -40 /tmp/opencode/e2e-guest.log >&2 || true
+  tail -40 "$LOG_DIR/e2e-host.log" >&2 || true
+  tail -40 "$LOG_DIR/e2e-guest.log" >&2 || true
   fail "headless match failed (host=$HOST_RC guest=$GUEST_RC)"
 fi
 

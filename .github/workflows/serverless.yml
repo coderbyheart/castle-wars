@@ -42,7 +42,7 @@ jobs:
           curl -fsSL -o godot.zip \
             "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_linux.x86_64.zip"
           unzip -q godot.zip
-          mv Godot_v${GODOT_TAG}_stable_linux.x86_64 /usr/local/bin/godot || \
+          mv "Godot_v${GODOT_TAG}_linux.x86_64" /usr/local/bin/godot || \
             find . -maxdepth 1 -type f -name 'Godot*' -exec mv {} /usr/local/bin/godot \;
           godot --version
 

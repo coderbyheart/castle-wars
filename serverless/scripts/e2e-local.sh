@@ -13,6 +13,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PORT="${E2E_PORT:-8080}"
+# log + handshake-file directory; created (not assumed) so this also runs on
+# CI runners, where /tmp/opencode does not exist
+LOG_DIR="${E2E_LOG_DIR:-/tmp/opencode}"
+mkdir -p "$LOG_DIR"
 GODOT_BIN="${GODOT:-$(command -v godot || true)}"
 [[ -n "$GODOT_BIN" && -x "$GODOT_BIN" ]] || { echo "godot not found (set GODOT=/path/to/godot)" >&2; exit 1; }
 TSX="./node_modules/.bin/tsx"
@@ -25,19 +29,23 @@ npm run --silent typecheck || fail "typecheck failed"
 npm test -- --silent || fail "engine unit tests failed"
 
 echo "==> protocol smoke test (two scripted ws clients)"
-PORT=$PORT "$TSX" src/dev/server.ts > /tmp/opencode/e2e-server.log 2>&1 &
+PORT=$PORT "$TSX" src/dev/server.ts > "$LOG_DIR/e2e-server.log" 2>&1 &
 SERVER_PID=$!
 trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
-sleep 1.5
+# wait for the port instead of a fixed sleep — tsx boot time varies (CI runners)
+for _ in $(seq 1 40); do
+	if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then exec 3>&- 3<&-; break; fi
+	sleep 0.25
+done
 SMOK_URL="ws://localhost:$PORT" "$TSX" scripts/protocol-smoke.ts || fail "protocol smoke test failed"
 
 echo "==> headless match: two real game clients"
-rm -f /tmp/opencode/pb-e2e-code
+rm -f "$LOG_DIR/pb-e2e-code"
 GAME_URL="ws://localhost:$PORT"
-timeout -k 5 150 "$GODOT_BIN" --headless --path "$PWD/.." res://tests/online_e2e.tscn -- --role=host --server="$GAME_URL" > /tmp/opencode/e2e-host.log 2>&1 &
+timeout -k 5 150 "$GODOT_BIN" --headless --path "$PWD/.." res://tests/online_e2e.tscn -- --role=host --server="$GAME_URL" > "$LOG_DIR/e2e-host.log" 2>&1 &
 HOST_PID=$!
 sleep 2
-timeout -k 5 150 "$GODOT_BIN" --headless --path "$PWD/.." res://tests/online_e2e.tscn -- --role=guest --server="$GAME_URL" > /tmp/opencode/e2e-guest.log 2>&1 &
+timeout -k 5 150 "$GODOT_BIN" --headless --path "$PWD/.." res://tests/online_e2e.tscn -- --role=guest --server="$GAME_URL" > "$LOG_DIR/e2e-guest.log" 2>&1 &
 GUEST_PID=$!
 
 HOST_RC=0
@@ -46,8 +54,8 @@ wait $HOST_PID || HOST_RC=$?
 wait $GUEST_PID || GUEST_RC=$?
 
 if [[ $HOST_RC -ne 0 || $GUEST_RC -ne 0 ]]; then
-  tail -40 /tmp/opencode/e2e-host.log >&2 || true
-  tail -40 /tmp/opencode/e2e-guest.log >&2 || true
+  tail -40 "$LOG_DIR/e2e-host.log" >&2 || true
+  tail -40 "$LOG_DIR/e2e-guest.log" >&2 || true
   fail "headless match failed (host=$HOST_RC guest=$GUEST_RC)"
 fi
 

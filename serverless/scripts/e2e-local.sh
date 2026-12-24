@@ -41,6 +41,10 @@ SMOK_URL="ws://localhost:$PORT" "$TSX" scripts/protocol-smoke.ts || fail "protoc
 
 echo "==> headless match: two real game clients"
 rm -f "$LOG_DIR/pb-e2e-code"
+# a fresh checkout has no .godot/ import cache — without this first import,
+# class_name types (Figure, Forts, Projectile…) do not resolve headlessly
+"$GODOT_BIN" --headless --path "$PWD/.." --import > "$LOG_DIR/e2e-import.log" 2>&1 \
+  || { tail -20 "$LOG_DIR/e2e-import.log" >&2; fail "godot --import failed"; }
 GAME_URL="ws://localhost:$PORT"
 timeout -k 5 150 "$GODOT_BIN" --headless --path "$PWD/.." res://tests/online_e2e.tscn -- --role=host --server="$GAME_URL" > "$LOG_DIR/e2e-host.log" 2>&1 &
 HOST_PID=$!

@@ -8,3 +8,4 @@ server.json
 serverless/cdk-outputs.json
 serverless/package-lock.json.bak
 
+.husky/_/

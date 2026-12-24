@@ -10,20 +10,16 @@
  *   server-side, nothing else needs to run.
  */
 
-import {
-  DynamoDBClient,
-  ConditionalCheckFailedException,
-  PutItemCommand,
-  GetItemCommand,
-} from '@aws-sdk/client-dynamodb'
+import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb"
+import type { DynamoDBClient } from "@aws-sdk/client-dynamodb"
 import {
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
   UpdateCommand,
   DeleteCommand,
-} from '@aws-sdk/lib-dynamodb'
-import { Session } from '../engine/types.js'
+} from "@aws-sdk/lib-dynamodb"
+import type { Session } from "../engine/types.ts"
 
 export interface ConnectionBinding {
   sessionId: string
@@ -72,8 +68,13 @@ export class SessionStore {
       await this.client.send(
         new PutCommand({
           TableName: this.tableName,
-          Item: { sessionId: session.sessionId, doc: session, rev: 1, expireAt: Math.floor(expireAt / 1000) },
-          ConditionExpression: 'attribute_not_exists(sessionId)',
+          Item: {
+            sessionId: session.sessionId,
+            doc: session,
+            rev: 1,
+            expireAt: Math.floor(expireAt / 1000),
+          },
+          ConditionExpression: "attribute_not_exists(sessionId)",
         }),
       )
       return true
@@ -93,13 +94,13 @@ export class SessionStore {
         new UpdateCommand({
           TableName: this.tableName,
           Key: { sessionId: session.sessionId },
-          UpdateExpression: 'SET doc = :doc, rev = rev + :one, expireAt = :ttl',
-          ConditionExpression: 'rev = :rev',
+          UpdateExpression: "SET doc = :doc, rev = rev + :one, expireAt = :ttl",
+          ConditionExpression: "rev = :rev",
           ExpressionAttributeValues: {
-            ':doc': session,
-            ':one': 1,
-            ':rev': expectedRev,
-            ':ttl': Math.floor(expireAt / 1000),
+            ":doc": session,
+            ":one": 1,
+            ":rev": expectedRev,
+            ":ttl": Math.floor(expireAt / 1000),
           },
         }),
       )
@@ -143,8 +144,6 @@ export class ConnectionStore {
   }
 
   async delete(connectionId: string): Promise<void> {
-    await this.client.send(
-      new DeleteCommand({ TableName: this.tableName, Key: { connectionId } }),
-    )
+    await this.client.send(new DeleteCommand({ TableName: this.tableName, Key: { connectionId } }))
   }
 }

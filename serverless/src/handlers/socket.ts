@@ -9,9 +9,9 @@ import {
   ApiGatewayManagementApiClient,
   PostToConnectionCommand,
   GoneException,
-} from '@aws-sdk/client-apigatewaymanagementapi'
-import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
-import { ConnectionStore, SessionStore } from '../aws/db.js'
+} from "@aws-sdk/client-apigatewaymanagementapi"
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb"
+import { ConnectionStore, SessionStore } from "../aws/db.ts"
 import {
   createSession,
   handleMessage,
@@ -19,12 +19,12 @@ import {
   joinSession,
   parseClientMessage,
   rejoinSession,
-} from '../engine/rules.js'
-import { Effect, EngineInput, EngineResult, PlayerNum, Session } from '../engine/types.js'
+} from "../engine/rules.ts"
+import type { Effect, EngineInput, EngineResult, PlayerNum, Session } from "../engine/types.ts"
 
 const dynamo = new DynamoDBClient({})
-const sessions = new SessionStore(process.env.SESSIONS_TABLE ?? '', dynamo)
-const connections = new ConnectionStore(process.env.CONNECTIONS_TABLE ?? '', dynamo)
+const sessions = new SessionStore(process.env.SESSIONS_TABLE ?? "", dynamo)
+const connections = new ConnectionStore(process.env.CONNECTIONS_TABLE ?? "", dynamo)
 
 const MAX_BODY_BYTES = 100_000
 const RETRIES = 4
@@ -56,19 +56,23 @@ function postClient(endpoint: string): ApiGatewayManagementApiClient {
 }
 
 /** Returns false when the connection is gone (410). */
-async function post(endpoint: string, connectionId: string, msg: Record<string, unknown>): Promise<boolean> {
+async function post(
+  endpoint: string,
+  connectionId: string,
+  msg: Record<string, unknown>,
+): Promise<boolean> {
   try {
     await postClient(endpoint).send(
       new PostToConnectionCommand({ ConnectionId: connectionId, Data: JSON.stringify(msg) }),
     )
     return true
   } catch (e) {
-    if (e instanceof GoneException || (e as { name?: string })?.name === 'GoneException') {
+    if (e instanceof GoneException || (e as { name?: string })?.name === "GoneException") {
       return false
     }
     // transient problems (throttling, 5xx): drop the frame — the protocol is
     // idempotent at turn boundaries and snapshots are high-frequency anyway
-    console.error('post failed', e)
+    console.error("post failed", e)
     return true
   }
 }
@@ -76,17 +80,21 @@ async function post(endpoint: string, connectionId: string, msg: Record<string, 
 function connectionOf(session: Session, p: PlayerNum | null): string | null {
   if (p === null) return null
   const pl = session.players[p]
-  return pl && pl.connected ? pl.conn : null
+  return pl?.connected ? pl.conn : null
 }
 
 function recipients(session: Session, effect: Effect, from: PlayerNum | null): string[] {
   switch (effect.to) {
-    case 'sender':
+    case "sender":
       return [connectionOf(session, from)].filter((c): c is string => c !== null)
-    case 'peer':
-      return from === null ? [] : [connectionOf(session, from === 1 ? 2 : 1)].filter((c): c is string => c !== null)
-    case 'both':
-      return [connectionOf(session, 1), connectionOf(session, 2)].filter((c): c is string => c !== null)
+    case "peer":
+      return from === null
+        ? []
+        : [connectionOf(session, from === 1 ? 2 : 1)].filter((c): c is string => c !== null)
+    case "both":
+      return [connectionOf(session, 1), connectionOf(session, 2)].filter(
+        (c): c is string => c !== null,
+      )
     default:
       return []
   }
@@ -134,7 +142,7 @@ async function reapPlayer(endpoint: string, sessionId: string, connId: string): 
 
 const rng = () => Math.random()
 
-function engineInput(from: PlayerNum | null, msg: EngineInput['msg'], connId: string): EngineInput {
+function engineInput(from: PlayerNum | null, msg: EngineInput["msg"], connId: string): EngineInput {
   return { from, msg, connId, rng, now: Date.now() }
 }
 
@@ -164,7 +172,7 @@ async function withSessionRetry(
     const sender: PlayerNum | null = result.bind?.player ?? from
     if (result.error) {
       // the asking socket always deserves the error reply
-      await post(endpoint, connId, { type: 'error', ...result.error, rid })
+      await post(endpoint, connId, { type: "error", ...result.error, rid })
       return
     }
     if (result.noSave) {
@@ -186,7 +194,7 @@ async function withSessionRetry(
     for (const g of gone) await reapPlayer(endpoint, sessionId, g)
     return
   }
-  console.error('gave up after retries on session', sessionId)
+  console.error("gave up after retries on session", sessionId)
 }
 
 // ---------------------------------------------------------------------------
@@ -198,11 +206,11 @@ export const handler = async (event: WsEvent): Promise<{ statusCode: number }> =
   const connId = event.requestContext.connectionId
   const endpoint = `https://${event.requestContext.domainName}/${event.requestContext.stage}`
 
-  if (route === '$connect') {
+  if (route === "$connect") {
     return ok // bindings are created on create/join/rejoin
   }
 
-  if (route === '$disconnect') {
+  if (route === "$disconnect") {
     const binding = await connections.get(connId)
     await connections.delete(connId)
     if (binding) {
@@ -214,29 +222,30 @@ export const handler = async (event: WsEvent): Promise<{ statusCode: number }> =
   }
 
   // $default — a client frame
-  const raw = event.body ?? ''
+  const raw = event.body ?? ""
   if (raw.length > MAX_BODY_BYTES) {
-    await post(endpoint, connId, { type: 'error', code: 'bad_request', message: 'frame too large' })
+    await post(endpoint, connId, { type: "error", code: "bad_request", message: "frame too large" })
     return ok
   }
   const msg = parseClientMessage(raw)
   if (msg === null) {
-    await post(endpoint, connId, { type: 'error', code: 'bad_request', message: 'malformed frame' })
+    await post(endpoint, connId, { type: "error", code: "bad_request", message: "malformed frame" })
     return ok
   }
-  const rid = typeof (msg as { rid?: unknown }).rid === 'number' ? (msg as { rid: number }).rid : undefined
+  const rid =
+    typeof (msg as { rid?: unknown }).rid === "number" ? (msg as { rid: number }).rid : undefined
 
-  if (msg.type === 'ping') {
-    await post(endpoint, connId, { type: 'pong' })
+  if (msg.type === "ping") {
+    await post(endpoint, connId, { type: "pong" })
     return ok
   }
 
   // ---- messages that establish a binding ----------------------------------
-  if (msg.type === 'create_session') {
+  if (msg.type === "create_session") {
     for (let attempt = 0; attempt < 3; attempt++) {
       const r = createSession(engineInput(null, msg, connId))
       if (r.error) {
-        await post(endpoint, connId, { type: 'error', ...r.error, rid })
+        await post(endpoint, connId, { type: "error", ...r.error, rid })
         return ok
       }
       const session = r.session!
@@ -247,32 +256,53 @@ export const handler = async (event: WsEvent): Promise<{ statusCode: number }> =
       }
       // random id collision — try again with a fresh id
     }
-    await post(endpoint, connId, { type: 'error', code: 'bad_request', message: 'could not allocate a session id' })
+    await post(endpoint, connId, {
+      type: "error",
+      code: "bad_request",
+      message: "could not allocate a session id",
+    })
     return ok
   }
 
-  if (msg.type === 'join_session' || msg.type === 'rejoin') {
+  if (msg.type === "join_session" || msg.type === "rejoin") {
     const code = (
-      msg.type === 'join_session' ? String(msg.code ?? '') : String(msg.sessionId ?? '')
+      msg.type === "join_session" ? String(msg.code ?? "") : String(msg.sessionId ?? "")
     )
       .trim()
       .toUpperCase()
     if (code.length === 0) {
-      await post(endpoint, connId, { type: 'error', code: 'bad_request', message: 'missing session id', rid })
+      await post(endpoint, connId, {
+        type: "error",
+        code: "bad_request",
+        message: "missing session id",
+        rid,
+      })
       return ok
     }
     const existing = await sessions.get(code)
     if (!existing) {
-      await post(endpoint, connId, { type: 'error', code: 'session_not_found', message: 'no session with that code', rid })
+      await post(endpoint, connId, {
+        type: "error",
+        code: "session_not_found",
+        message: "no session with that code",
+        rid,
+      })
       return ok
     }
-    await withSessionRetry(endpoint, connId, code, null, (current) => {
-      const r: EngineResult =
-        msg.type === 'join_session'
-          ? joinSession(current.session, engineInput(null, msg, connId))
-          : rejoinSession(current.session, engineInput(null, msg, connId))
-      return r.session ? { ...r, bind: r.binding } : r
-    }, rid)
+    await withSessionRetry(
+      endpoint,
+      connId,
+      code,
+      null,
+      (current) => {
+        const r: EngineResult =
+          msg.type === "join_session"
+            ? joinSession(current.session, engineInput(null, msg, connId))
+            : rejoinSession(current.session, engineInput(null, msg, connId))
+        return r.session ? { ...r, bind: r.binding } : r
+      },
+      rid,
+    )
     return ok
   }
 
@@ -280,15 +310,20 @@ export const handler = async (event: WsEvent): Promise<{ statusCode: number }> =
   const binding = await connections.get(connId)
   if (!binding) {
     await post(endpoint, connId, {
-      type: 'error',
-      code: 'not_in_session',
-      message: 'create or join a session first',
+      type: "error",
+      code: "not_in_session",
+      message: "create or join a session first",
       rid,
     })
     return ok
   }
-  await withSessionRetry(endpoint, connId, binding.sessionId, binding.player, (current) =>
-    handleMessage(current.session, engineInput(binding.player, msg, connId)),
-  rid)
+  await withSessionRetry(
+    endpoint,
+    connId,
+    binding.sessionId,
+    binding.player,
+    (current) => handleMessage(current.session, engineInput(binding.player, msg, connId)),
+    rid,
+  )
   return ok
 }

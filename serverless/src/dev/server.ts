@@ -138,8 +138,9 @@ wss.on('connection', (socket) => {
       console.error('[dev] error handling message', e)
     }
   })
-  socket.on('close', () => {
+  socket.on('close', (code: number, reason: Buffer) => {
     const binding = bindings.get(socket)
+    console.log(`[dev] socket closed (code=${code} reason=${reason.toString()})`)
     bindings.delete(socket)
     if (!binding) return
     const session = sessions.get(binding.sessionId)
@@ -148,7 +149,10 @@ wss.on('connection', (socket) => {
     for (const e of r.effects) deliver(session, e, binding.player)
     console.log(`[dev] player ${binding.player} disconnected from ${binding.sessionId}`)
   })
-  socket.on('error', () => bindings.delete(socket))
+  socket.on('error', (e) => {
+    console.log('[dev] socket error:', e instanceof Error ? e.message : e)
+    bindings.delete(socket)
+  })
 })
 
 // reap idle sessions just like the DynamoDB TTL would

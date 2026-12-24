@@ -160,10 +160,19 @@ func opponent_player() -> int:
 	return 3 - my_player
 
 
+## JSON object keys arrive as STRINGS ("1", "2") — normalize them to int keys
+## so players.has(1), players[p] etc. work everywhere.
+func _int_keyed(d: Dictionary) -> Dictionary:
+	var out := {}
+	for k in d:
+		out[int(k)] = d[k]
+	return out
+
+
 ## Side (0 = left half, 1 = right half) of a player this round.
 func side_of(p: int) -> int:
 	if p == 1 or p == 2:
-		return int(sides.get(str(p), 1 if p == 2 else 0))
+		return int(sides.get(p, 1 if p == 2 else 0))
 	return 0
 
 
@@ -356,8 +365,8 @@ func _on_message(m: Dictionary) -> void:
 			round = int(m.round)
 			seed = int(m.seed)
 			starter = int(m.starter)
-			sides = m.sides
-			players = m.players
+			sides = _int_keyed(m.sides)
+			players = _int_keyed(m.players)
 			build_done_me = false
 			build_done_peer = false
 			battle_started = false
@@ -434,8 +443,8 @@ func _apply_resumed(m: Dictionary) -> void:
 	round = int(m.round)
 	seed = int(m.seed)
 	starter = int(m.starter)
-	sides = m.sides
-	players = m.players
+	sides = _int_keyed(m.sides)
+	players = _int_keyed(m.players)
 	battle_started = phase == "battle"
 	if m.has("build"):
 		var bd: Dictionary = m.build.get("done", {})

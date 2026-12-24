@@ -27,7 +27,7 @@ fail() { printf '\033[1;31mE2E FAILED:\033[0m %s\n' "$*" >&2; exit 1; }
 
 echo "==> typecheck + rules engine tests"
 npm run --silent typecheck || fail "typecheck failed"
-npm test -- --silent || fail "engine unit tests failed"
+npm run --silent test || fail "engine unit tests failed"
 
 echo "==> protocol smoke test (two scripted ws clients)"
 PORT=$PORT DEV_DEBUG=1 node src/dev/server.ts > "$LOG_DIR/e2e-server.log" 2>&1 &

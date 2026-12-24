@@ -4,7 +4,7 @@
   "private": true,
   "description": "Serverless WebSocket backend for Pixel Blaster online multiplayer (API Gateway + Lambda + DynamoDB + S3/CloudFront), deployed with AWS CDK.",
   "scripts": {
-    "test": "vitest run",
+    "test": "node --test src",
     "typecheck": "tsc --noEmit",
     "dev": "node --watch src/dev/server.ts",
     "synth": "cdk synth",
@@ -24,7 +24,6 @@
     "aws-cdk": "^2.220.0",
     "esbuild": "^0.27.0",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.7",
     "ws": "^8.23.4"
   },
   "engines": {

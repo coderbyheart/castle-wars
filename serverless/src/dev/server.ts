@@ -9,6 +9,7 @@
  */
 
 import { WebSocketServer, WebSocket } from "ws"
+import type { RawData } from "ws"
 import {
   createSession,
   handleMessage,
@@ -25,6 +26,14 @@ const sessions = new Map<string, Session>()
 const bindings = new Map<WebSocket, { sessionId: string; player: PlayerNum }>()
 
 const rng = () => Math.random()
+
+/** Decode a ws frame (Buffer | ArrayBuffer | Buffer[]) to text safely. */
+const messageText = (data: RawData): string =>
+  Array.isArray(data)
+    ? Buffer.concat(data).toString()
+    : Buffer.isBuffer(data)
+      ? data.toString()
+      : Buffer.from(data).toString()
 const engineInput = (from: PlayerNum | null, msg: ClientMessage, connId: string): EngineInput => ({
   from,
   msg,
@@ -43,7 +52,7 @@ const connOf = (session: Session, p: PlayerNum | null): WebSocket | null => {
   return null
 }
 
-function deliver(session: Session, effect: Effect, from: PlayerNum | null): void {
+const deliver = (session: Session, effect: Effect, from: PlayerNum | null): void => {
   const targets: (WebSocket | null)[] = []
   switch (effect.to) {
     case "sender":
@@ -63,7 +72,7 @@ function deliver(session: Session, effect: Effect, from: PlayerNum | null): void
   }
 }
 
-function handle(socket: WebSocket, raw: string): void {
+const handle = (socket: WebSocket, raw: string): void => {
   const msg = parseClientMessage(raw)
   if (msg === null) {
     socket.send(JSON.stringify({ type: "error", code: "bad_request", message: "malformed frame" }))
@@ -134,7 +143,7 @@ function handle(socket: WebSocket, raw: string): void {
     return
   }
   const r = handleMessage(session, engineInput(binding.player, msg, "dev"))
-  if (process.env.DEV_DEBUG)
+  if (process.env.DEV_DEBUG !== undefined)
     console.log(
       `[dev] p${binding.player} ${msg.type} →`,
       r.error
@@ -153,7 +162,7 @@ wss.on("connection", (socket) => {
   console.log("[dev] client connected")
   socket.on("message", (data) => {
     try {
-      handle(socket, data.toString())
+      handle(socket, messageText(data))
     } catch (e) {
       console.error("[dev] error handling message", e)
     }

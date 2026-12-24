@@ -74,7 +74,7 @@ const other = (p: PlayerNum): PlayerNum => (p === 1 ? 2 : 1)
 const halfX = (s: Session, p: PlayerNum, i: number): number => (s.sides[p] === 0 ? i : 159 - i)
 
 /** drive a session to the lobby with both players connected */
-function lobby(): Session {
+const lobby = (): Session => {
   const c = createSession(
     input(null, { type: "create_session", name: "Ann", hair: 0, shirt: 1 }, "c1"),
   )
@@ -87,7 +87,7 @@ function lobby(): Session {
 }
 
 /** drive a session all the way to the battle phase, starter's turn active */
-function battle(): Session {
+const battle = (): Session => {
   const s = lobby()
   handleMessage(s, input(1, { type: "start_game" }, "c1"))
   const starter = s.starter

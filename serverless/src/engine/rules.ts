@@ -77,19 +77,19 @@ const touch = (s: Session, now: number): void => {
 // session creation / joining / rejoining
 // ---------------------------------------------------------------------------
 
-export function randomSessionId(rng: () => number): string {
+export const randomSessionId = (rng: () => number): string => {
   let id = ""
   for (let i = 0; i < 6; i++) id += ID_ALPHABET[Math.floor(rng() * ID_ALPHABET.length)]
   return id
 }
 
-function randomToken(rng: () => number): string {
+const randomToken = (rng: () => number): string => {
   let t = ""
   for (let i = 0; i < 22; i++) t += ID_ALPHABET[Math.floor(rng() * ID_ALPHABET.length)]
   return t
 }
 
-function cleanInfo(name: unknown, hair: unknown, shirt: unknown): PlayerPublic | null {
+const cleanInfo = (name: unknown, hair: unknown, shirt: unknown): PlayerPublic | null => {
   if (typeof name !== "string") return null
   const n = name.trim().slice(0, 16)
   if (n.length < 1) return null
@@ -98,11 +98,11 @@ function cleanInfo(name: unknown, hair: unknown, shirt: unknown): PlayerPublic |
   return { name: n, hair, shirt }
 }
 
-export function createSession(input: EngineInput): EngineResult {
+export const createSession = (input: EngineInput): EngineResult => {
   const { msg, rng, now, connId } = input
   if (msg.type !== "create_session") return err("bad_request")
   const info = cleanInfo(msg.name, msg.hair, msg.shirt)
-  if (!info || !connId) return err("bad_request", msg.rid)
+  if (info === null || connId === null || connId === "") return err("bad_request", msg.rid)
   const token = randomToken(rng)
   const session: Session = {
     v: PROTOCOL_VERSION,
@@ -132,11 +132,11 @@ export function createSession(input: EngineInput): EngineResult {
   }
 }
 
-export function joinSession(s: Session, input: EngineInput): EngineResult {
+export const joinSession = (s: Session, input: EngineInput): EngineResult => {
   const { msg, now, connId } = input
   if (msg.type !== "join_session") return err("bad_request")
   const info = cleanInfo(msg.name, msg.hair, msg.shirt)
-  if (!info || !connId) return err("bad_request", msg.rid)
+  if (info === null || connId === null || connId === "") return err("bad_request", msg.rid)
   if (s.phase !== "lobby") return err("game_in_progress", msg.rid)
   if (s.players[2]) return err("session_full", msg.rid)
   const token = randomToken(input.rng)
@@ -159,7 +159,7 @@ export function joinSession(s: Session, input: EngineInput): EngineResult {
 }
 
 /** Everything a client needs to (re)build its view of the session. */
-export function resumedState(s: Session, p: PlayerNum): Record<string, unknown> {
+export const resumedState = (s: Session, p: PlayerNum): Record<string, unknown> => {
   const out: Record<string, unknown> = {
     type: "session_resumed",
     sessionId: s.sessionId,
@@ -200,10 +200,15 @@ export function resumedState(s: Session, p: PlayerNum): Record<string, unknown> 
   return out
 }
 
-export function rejoinSession(s: Session, input: EngineInput): EngineResult {
+export const rejoinSession = (s: Session, input: EngineInput): EngineResult => {
   const { msg, now, connId } = input
   if (msg.type !== "rejoin") return err("bad_request")
-  if (typeof msg.sessionId !== "string" || typeof msg.token !== "string" || !connId) {
+  if (
+    typeof msg.sessionId !== "string" ||
+    typeof msg.token !== "string" ||
+    connId === null ||
+    connId === ""
+  ) {
     return err("bad_request", msg.rid)
   }
   const p = [1, 2].find((n) => s.players[n as PlayerNum]?.token === msg.token) as
@@ -227,12 +232,12 @@ export function rejoinSession(s: Session, input: EngineInput): EngineResult {
   return { session: s, binding: { sessionId: s.sessionId, player: p }, effects }
 }
 
-export function handleDisconnect(
+export const handleDisconnect = (
   s: Session,
   player: PlayerNum,
   connId: string,
   now: number,
-): EngineResult {
+): EngineResult => {
   const pl = s.players[player]
   if (!pl || pl.conn !== connId) return { effects: [] } // stale socket — nothing to do
   pl.connected = false
@@ -248,7 +253,7 @@ export function handleDisconnect(
 // round setup
 // ---------------------------------------------------------------------------
 
-function newBuild(): BuildState {
+const newBuild = (): BuildState => {
   return {
     cells: { 1: [], 2: [] },
     budget: { 1: BUILD_BUDGET, 2: BUILD_BUDGET },
@@ -258,7 +263,7 @@ function newBuild(): BuildState {
   }
 }
 
-function newBattle(starter: PlayerNum): BattleState {
+const newBattle = (starter: PlayerNum): BattleState => {
   return {
     turn: starter,
     awaitingConfirm: false,
@@ -272,7 +277,12 @@ function newBattle(starter: PlayerNum): BattleState {
   }
 }
 
-function startRound(s: Session, input: EngineInput, round: number, starter: PlayerNum): Effect[] {
+const startRound = (
+  s: Session,
+  input: EngineInput,
+  round: number,
+  starter: PlayerNum,
+): Effect[] => {
   s.phase = "build"
   s.round = round
   s.starter = starter
@@ -299,7 +309,7 @@ function startRound(s: Session, input: EngineInput, round: number, starter: Play
 // the main message handler (session-bound messages)
 // ---------------------------------------------------------------------------
 
-export function handleMessage(s: Session, input: EngineInput): EngineResult {
+export const handleMessage = (s: Session, input: EngineInput): EngineResult => {
   const { from, connId, msg, rng, now } = input
 
   if (msg.type === "ping") {
@@ -319,7 +329,7 @@ export function handleMessage(s: Session, input: EngineInput): EngineResult {
       if (s.phase !== "lobby") return err("wrong_phase", msg.rid)
       const p1 = s.players[1]
       const p2 = s.players[2]
-      if (!p1?.connected || !p2?.connected) return err("no_opponent", msg.rid)
+      if (p1?.connected !== true || p2?.connected !== true) return err("no_opponent", msg.rid)
       s.sides = rng() < 0.5 ? { 1: 0, 2: 1 } : { 1: 1, 2: 0 }
       const starter: PlayerNum = rng() < 0.5 ? 1 : 2
       return { session: s, effects: startRound(s, input, 1, starter) }
@@ -680,7 +690,7 @@ export function handleMessage(s: Session, input: EngineInput): EngineResult {
 }
 
 /** Parse a raw socket frame into a ClientMessage (structurally). */
-export function parseClientMessage(raw: string): ClientMessage | null {
+export const parseClientMessage = (raw: string): ClientMessage | null => {
   let v: unknown
   try {
     v = JSON.parse(raw)

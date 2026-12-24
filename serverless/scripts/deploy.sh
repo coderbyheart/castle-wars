@@ -55,7 +55,7 @@ else
 fi
 
 echo "==> Uploading the web build to S3"
-aws s3 sync build/web "s3://${BUCKET}" --delete --guess-content-type
+aws s3 sync build/web "s3://${BUCKET}" --delete
 
 echo "==> Invalidating the CloudFront cache"
 aws cloudfront create-invalidation --distribution-id "${DIST_ID}" --paths "/*" >/dev/null

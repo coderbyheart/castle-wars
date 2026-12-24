@@ -35,6 +35,8 @@ func _ready() -> void:
 	Online.peer_fired.connect(func(_m): got_peer_fired = true)
 	Online.peer_exploded.connect(func(_m): got_peer_exploded = true)
 	Online.turn_start.connect(func(_p): battle_turn_started = true)
+	Online.net.connected_changed.connect(func(up):
+		print("e2e[%s]: socket %s" % [role, "UP" if up else "DOWN"]))
 	if OS.get_environment("E2E_TRACE") != "":
 		Online.peer_fired.connect(func(m):
 			print("e2e[%s] << fired sq=%s from=%s" % [role, str(m.get("sq", "?")), str(m.get("from", "?"))]))

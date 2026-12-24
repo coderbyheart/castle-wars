@@ -17,10 +17,11 @@ signal message(msg: Dictionary)
 ## (it is only the last-resort default — see resolve_url()).
 const DEFAULT_URL := ""
 
-const PING_INTERVAL := 10.0
+const PING_INTERVAL := 5.0
 const MAX_BACKOFF := 15.0
 ## two full ping cycles without a single inbound frame (a pong is due after
-## every ping) — that connection is a zombie
+## every ping) — that connection is a zombie. 10 s keeps well inside the
+## e2e's 20 s waits so a dead link heals (reconnect + auto-rejoin) in time.
 const DEAD_AFTER := 2.0 * PING_INTERVAL
 
 var url := ""

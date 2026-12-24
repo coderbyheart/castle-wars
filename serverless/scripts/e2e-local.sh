@@ -60,6 +60,7 @@ wait $GUEST_PID || GUEST_RC=$?
 if [[ $HOST_RC -ne 0 || $GUEST_RC -ne 0 ]]; then
   tail -40 "$LOG_DIR/e2e-host.log" >&2 || true
   tail -40 "$LOG_DIR/e2e-guest.log" >&2 || true
+  tail -15 "$LOG_DIR/e2e-server.log" >&2 || true
   fail "headless match failed (host=$HOST_RC guest=$GUEST_RC)"
 fi
 

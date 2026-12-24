@@ -19,8 +19,9 @@ LOG_DIR="${E2E_LOG_DIR:-/tmp/opencode}"
 mkdir -p "$LOG_DIR"
 GODOT_BIN="${GODOT:-$(command -v godot || true)}"
 [[ -n "$GODOT_BIN" && -x "$GODOT_BIN" ]] || { echo "godot not found (set GODOT=/path/to/godot)" >&2; exit 1; }
-TSX="./node_modules/.bin/tsx"
-[[ -x "$TSX" ]] || { echo "run 'npm install' first" >&2; exit 1; }
+# Node.js 26+ runs TypeScript natively (type stripping) — no tsx needed
+command -v node >/dev/null 2>&1 || { echo "node not found (Node.js 26+ required)" >&2; exit 1; }
+[[ -d node_modules ]] || { echo "run 'npm install' first" >&2; exit 1; }
 
 fail() { printf '\033[1;31mE2E FAILED:\033[0m %s\n' "$*" >&2; exit 1; }
 
@@ -29,15 +30,15 @@ npm run --silent typecheck || fail "typecheck failed"
 npm test -- --silent || fail "engine unit tests failed"
 
 echo "==> protocol smoke test (two scripted ws clients)"
-PORT=$PORT DEV_DEBUG=1 "$TSX" src/dev/server.ts > "$LOG_DIR/e2e-server.log" 2>&1 &
+PORT=$PORT DEV_DEBUG=1 node src/dev/server.ts > "$LOG_DIR/e2e-server.log" 2>&1 &
 SERVER_PID=$!
 trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
-# wait for the port instead of a fixed sleep — tsx boot time varies (CI runners)
+# wait for the port instead of a fixed sleep — server boot time varies (CI runners)
 for _ in $(seq 1 40); do
 	if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then exec 3>&- 3<&-; break; fi
 	sleep 0.25
 done
-SMOK_URL="ws://localhost:$PORT" "$TSX" scripts/protocol-smoke.ts || fail "protocol smoke test failed"
+SMOK_URL="ws://localhost:$PORT" node scripts/protocol-smoke.ts || fail "protocol smoke test failed"
 
 echo "==> headless match: two real game clients"
 rm -f "$LOG_DIR/pb-e2e-code"

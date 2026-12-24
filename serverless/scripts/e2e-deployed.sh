@@ -19,8 +19,9 @@ URL="${1:-${E2E_URL:-}}"
 
 GODOT_BIN="${GODOT:-$(command -v godot || true)}"
 [[ -n "$GODOT_BIN" && -x "$GODOT_BIN" ]] || { echo "godot not found (set GODOT=…)" >&2; exit 1; }
-TSX="./node_modules/.bin/tsx"
-[[ -x "$TSX" ]] || { echo "run 'npm install' first" >&2; exit 1; }
+# Node.js 26+ runs TypeScript natively (type stripping) — no tsx needed
+command -v node >/dev/null 2>&1 || { echo "node not found (Node.js 26+ required)" >&2; exit 1; }
+[[ -d node_modules ]] || { echo "run 'npm install' first" >&2; exit 1; }
 
 # log directory; created (not assumed) so this also runs on CI runners
 LOG_DIR="${E2E_LOG_DIR:-/tmp/opencode}"
@@ -29,7 +30,7 @@ mkdir -p "$LOG_DIR"
 fail() { printf '\033[1;31mE2E FAILED:\033[0m %s\n' "$*" >&2; exit 1; }
 
 echo "==> protocol smoke test against $URL"
-SMOK_URL="$URL" "$TSX" scripts/protocol-smoke.ts || fail "protocol smoke test failed"
+SMOK_URL="$URL" node scripts/protocol-smoke.ts || fail "protocol smoke test failed"
 
 echo "==> headless match against $URL (two real game clients)"
 rm -f "$LOG_DIR/pb-e2e-code"

@@ -8,7 +8,7 @@
  * (or put {"url": "ws://localhost:8080"} into user://server.json).
  */
 
-import { WebSocketServer, WebSocket } from 'ws'
+import { WebSocketServer, WebSocket } from "ws"
 import {
   createSession,
   handleMessage,
@@ -16,8 +16,8 @@ import {
   joinSession,
   parseClientMessage,
   rejoinSession,
-} from '../engine/rules.js'
-import { ClientMessage, Effect, EngineInput, PlayerNum, Session } from '../engine/types.js'
+} from "../engine/rules.ts"
+import type { ClientMessage, Effect, EngineInput, PlayerNum, Session } from "../engine/types.ts"
 
 const PORT = Number(process.env.PORT ?? 8080)
 
@@ -46,13 +46,13 @@ const connOf = (session: Session, p: PlayerNum | null): WebSocket | null => {
 function deliver(session: Session, effect: Effect, from: PlayerNum | null): void {
   const targets: (WebSocket | null)[] = []
   switch (effect.to) {
-    case 'sender':
+    case "sender":
       targets.push(connOf(session, from))
       break
-    case 'peer':
+    case "peer":
       targets.push(connOf(session, from === 1 ? 2 : 1))
       break
-    case 'both':
+    case "both":
       targets.push(connOf(session, 1), connOf(session, 2))
       break
   }
@@ -66,21 +66,21 @@ function deliver(session: Session, effect: Effect, from: PlayerNum | null): void
 function handle(socket: WebSocket, raw: string): void {
   const msg = parseClientMessage(raw)
   if (msg === null) {
-    socket.send(JSON.stringify({ type: 'error', code: 'bad_request', message: 'malformed frame' }))
+    socket.send(JSON.stringify({ type: "error", code: "bad_request", message: "malformed frame" }))
     return
   }
   const binding = bindings.get(socket)
-  const input = engineInput(binding?.player ?? null, msg, 'dev')
+  const input = engineInput(binding?.player ?? null, msg, "dev")
 
-  if (msg.type === 'ping') {
-    socket.send(JSON.stringify({ type: 'pong' }))
+  if (msg.type === "ping") {
+    socket.send(JSON.stringify({ type: "pong" }))
     return
   }
 
-  if (msg.type === 'create_session') {
+  if (msg.type === "create_session") {
     const r = createSession(input)
     if (r.error || !r.session) {
-      socket.send(JSON.stringify({ type: 'error', ...r.error }))
+      socket.send(JSON.stringify({ type: "error", ...r.error }))
       return
     }
     sessions.set(r.session.sessionId, r.session)
@@ -90,67 +90,87 @@ function handle(socket: WebSocket, raw: string): void {
     return
   }
 
-  if (msg.type === 'join_session' || msg.type === 'rejoin') {
-    const code = (msg.type === 'join_session' ? msg.code : msg.sessionId).trim().toUpperCase()
+  if (msg.type === "join_session" || msg.type === "rejoin") {
+    const code = (msg.type === "join_session" ? msg.code : msg.sessionId).trim().toUpperCase()
     const session = sessions.get(code)
     if (!session) {
-      socket.send(JSON.stringify({ type: 'error', code: 'session_not_found', message: 'no session with that code' }))
+      socket.send(
+        JSON.stringify({
+          type: "error",
+          code: "session_not_found",
+          message: "no session with that code",
+        }),
+      )
       return
     }
     const r =
-      msg.type === 'join_session' ? joinSession(session, input) : rejoinSession(session, input)
+      msg.type === "join_session" ? joinSession(session, input) : rejoinSession(session, input)
     if (r.error) {
-      socket.send(JSON.stringify({ type: 'error', ...r.error }))
+      socket.send(JSON.stringify({ type: "error", ...r.error }))
       return
     }
-    bindings.set(socket, { sessionId: session.sessionId, player: (r.binding?.player ?? 2) as PlayerNum })
+    bindings.set(socket, { sessionId: session.sessionId, player: r.binding?.player ?? 2 })
     for (const e of r.effects) deliver(session, e, bindings.get(socket)!.player)
     console.log(`[dev] ${msg.type} ${session.sessionId} as player ${bindings.get(socket)!.player}`)
     return
   }
 
   if (!binding) {
-    socket.send(JSON.stringify({ type: 'error', code: 'not_in_session', message: 'create or join a session first' }))
+    socket.send(
+      JSON.stringify({
+        type: "error",
+        code: "not_in_session",
+        message: "create or join a session first",
+      }),
+    )
     return
   }
 
   const session = sessions.get(binding.sessionId)
   if (!session) {
-    socket.send(JSON.stringify({ type: 'error', code: 'session_not_found', message: 'session expired' }))
+    socket.send(
+      JSON.stringify({ type: "error", code: "session_not_found", message: "session expired" }),
+    )
     return
   }
-  const r = handleMessage(session, engineInput(binding.player, msg, 'dev'))
-  if (process.env.DEV_DEBUG) console.log(`[dev] p${binding.player} ${msg.type} →`, r.error ? `ERR ${r.error.code}` : r.effects.map((e) => (e.msg as { type: string }).type).join(',') || '(no effects)')
+  const r = handleMessage(session, engineInput(binding.player, msg, "dev"))
+  if (process.env.DEV_DEBUG)
+    console.log(
+      `[dev] p${binding.player} ${msg.type} →`,
+      r.error
+        ? `ERR ${r.error.code}`
+        : r.effects.map((e) => (e.msg as { type: string }).type).join(",") || "(no effects)",
+    )
   if (r.error) {
-    socket.send(JSON.stringify({ type: 'error', ...r.error }))
+    socket.send(JSON.stringify({ type: "error", ...r.error }))
     return
   }
   for (const e of r.effects) deliver(session, e, binding.player)
 }
 
 const wss = new WebSocketServer({ port: PORT })
-wss.on('connection', (socket) => {
-  console.log('[dev] client connected')
-  socket.on('message', (data) => {
+wss.on("connection", (socket) => {
+  console.log("[dev] client connected")
+  socket.on("message", (data) => {
     try {
       handle(socket, data.toString())
     } catch (e) {
-      console.error('[dev] error handling message', e)
+      console.error("[dev] error handling message", e)
     }
   })
-  socket.on('close', (code: number, reason: Buffer) => {
+  socket.on("close", (code: number, reason: Buffer) => {
     const binding = bindings.get(socket)
     console.log(`[dev] socket closed (code=${code} reason=${reason.toString()})`)
     bindings.delete(socket)
     if (!binding) return
     const session = sessions.get(binding.sessionId)
     if (!session) return
-    const r = handleDisconnect(session, binding.player, 'dev', Date.now())
+    const r = handleDisconnect(session, binding.player, "dev", Date.now())
     for (const e of r.effects) deliver(session, e, binding.player)
     console.log(`[dev] player ${binding.player} disconnected from ${binding.sessionId}`)
   })
-  socket.on('error', (e) => {
-    console.log('[dev] socket error:', e instanceof Error ? e.message : e)
+  socket.on("error", (e) => {
+    console.log("[dev] socket error:", e instanceof Error ? e.message : e)
     bindings.delete(socket)
   })
 })

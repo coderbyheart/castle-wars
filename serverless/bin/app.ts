@@ -1,4 +1,4 @@
-import * as cdk from 'aws-cdk-lib'
+import * as cdk from "aws-cdk-lib"
 
 /**
  * Pixel Blaster Online — serverless multiplayer stack.
@@ -7,10 +7,10 @@ import * as cdk from 'aws-cdk-lib'
  * - DynamoDB: Sessions (TTL-reaped) + Connections
  * - S3 + CloudFront hosting for the browser build of the game
  */
-import { PixelBlasterStack } from '../lib/pixel-blaster-stack.js'
+import { PixelBlasterStack } from "../lib/pixel-blaster-stack.ts"
 
 const app = new cdk.App()
-new PixelBlasterStack(app, 'PixelBlasterStack', {
+new PixelBlasterStack(app, "PixelBlasterStack", {
   env: {
     account: process.env.CDK_DEFAULT_ACCOUNT,
     region: process.env.CDK_DEFAULT_REGION,

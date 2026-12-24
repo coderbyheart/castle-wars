@@ -23,11 +23,11 @@ export const MOVE_TOLERANCE = 1.0 // px of float slack per turn
 export const FUEL_TOLERANCE = 0.05 // seconds of float slack per turn
 export const JUMP_LIMIT = 30 // sanity rate limit per turn
 export const SESSION_TTL_MS = 2 * 60 * 60 * 1000 // 2 h idle expiry
-export const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+export const ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 export type PlayerNum = 1 | 2
 export type Side = 0 | 1
-export type Phase = 'lobby' | 'build' | 'battle' | 'gameover'
+export type Phase = "lobby" | "build" | "battle" | "gameover"
 
 export interface PlayerPublic {
   name: string
@@ -67,7 +67,7 @@ export interface BattleState {
   jumps: number
   lives: Record<PlayerNum, number>
   /** latest full world snapshot (for turn_offer / rejoin) */
-  world: unknown | null
+  world: unknown
   /**
    * Highest streamed-update sequence number accepted per player (the update
    * stream — fire/pickaxe/snapshot/explode/sync_world — is numbered by the
@@ -98,19 +98,19 @@ export interface Session {
 
 // ---- client → server messages ----------------------------------------------
 export type ClientMessage =
-  | { type: 'ping'; rid?: number }
-  | { type: 'create_session'; name: string; hair: number; shirt: number; rid?: number }
-  | { type: 'join_session'; code: string; name: string; hair: number; shirt: number; rid?: number }
-  | { type: 'rejoin'; sessionId: string; token: string; rid?: number }
-  | { type: 'start_game'; rid?: number }
-  | { type: 'paint'; cells: [number, number][]; rid?: number }
-  | { type: 'erase'; cells: [number, number][]; rid?: number }
-  | { type: 'build_done'; figPos: [number, number]; rid?: number }
-  | { type: 'move'; dist: number; rid?: number }
-  | { type: 'jet'; dt: number; rid?: number }
-  | { type: 'jump'; rid?: number }
+  | { type: "ping"; rid?: number }
+  | { type: "create_session"; name: string; hair: number; shirt: number; rid?: number }
+  | { type: "join_session"; code: string; name: string; hair: number; shirt: number; rid?: number }
+  | { type: "rejoin"; sessionId: string; token: string; rid?: number }
+  | { type: "start_game"; rid?: number }
+  | { type: "paint"; cells: [number, number][]; rid?: number }
+  | { type: "erase"; cells: [number, number][]; rid?: number }
+  | { type: "build_done"; figPos: [number, number]; rid?: number }
+  | { type: "move"; dist: number; rid?: number }
+  | { type: "jet"; dt: number; rid?: number }
+  | { type: "jump"; rid?: number }
   | {
-      type: 'fire'
+      type: "fire"
       sq: number
       w: 0 | 1
       ang: number
@@ -119,17 +119,27 @@ export type ClientMessage =
       fc: number
       rid?: number
     }
-  | { type: 'pickaxe'; sq: number; cell: [number, number] | null; rid?: number }
-  | { type: 'snapshot'; sq: number; t: number; st: string; figs: unknown[]; rid?: number }
-  | { type: 'event'; sq: number; kind: 'explode'; pos: [number, number]; radius: number; destroyed: [number, number][]; victims: unknown[]; ignited: unknown[]; rid?: number }
-  | { type: 'sync_world'; sq: number; world: unknown; rid?: number }
-  | { type: 'end_turn'; world: unknown; rid?: number }
-  | { type: 'confirm_turn'; rid?: number }
-  | { type: 'rematch'; rid?: number }
-  | { type: 'leave'; rid?: number }
+  | { type: "pickaxe"; sq: number; cell: [number, number] | null; rid?: number }
+  | { type: "snapshot"; sq: number; t: number; st: string; figs: unknown[]; rid?: number }
+  | {
+      type: "event"
+      sq: number
+      kind: "explode"
+      pos: [number, number]
+      radius: number
+      destroyed: [number, number][]
+      victims: unknown[]
+      ignited: unknown[]
+      rid?: number
+    }
+  | { type: "sync_world"; sq: number; world: unknown; rid?: number }
+  | { type: "end_turn"; world: unknown; rid?: number }
+  | { type: "confirm_turn"; rid?: number }
+  | { type: "rematch"; rid?: number }
+  | { type: "leave"; rid?: number }
 
 // ---- server → client messages ----------------------------------------------
-export type Target = 'sender' | 'peer' | 'both'
+export type Target = "sender" | "peer" | "both"
 
 export interface Effect {
   to: Target
@@ -142,22 +152,22 @@ export interface ErrorCodes {
 }
 
 export const errorCodes = {
-  bad_request: 'malformed message or invalid values',
-  not_in_session: 'you are not in a session yet',
-  session_not_found: 'no session with that code',
-  session_full: 'that session already has two players',
-  game_in_progress: 'that session has already started — rejoin with your token instead',
-  no_opponent: 'waiting for the opponent to (re)connect',
-  superseded: 'another socket has taken over this player',
-  wrong_phase: 'not allowed in the current game phase',
-  not_your_turn: 'it is not your turn',
-  already_done: 'you already handed your fort in',
-  out_of_budget: 'build budget exhausted',
-  undo_limit: 'erase/undo limit reached',
-  already_fired: 'the shot for this turn is already used',
-  out_of_moves: 'move budget exhausted',
-  out_of_fuel: 'jetpack fuel exhausted',
-  rate_limited: 'too many of these',
+  bad_request: "malformed message or invalid values",
+  not_in_session: "you are not in a session yet",
+  session_not_found: "no session with that code",
+  session_full: "that session already has two players",
+  game_in_progress: "that session has already started — rejoin with your token instead",
+  no_opponent: "waiting for the opponent to (re)connect",
+  superseded: "another socket has taken over this player",
+  wrong_phase: "not allowed in the current game phase",
+  not_your_turn: "it is not your turn",
+  already_done: "you already handed your fort in",
+  out_of_budget: "build budget exhausted",
+  undo_limit: "erase/undo limit reached",
+  already_fired: "the shot for this turn is already used",
+  out_of_moves: "move budget exhausted",
+  out_of_fuel: "jetpack fuel exhausted",
+  rate_limited: "too many of these",
 } as const satisfies Record<string, string>
 
 export interface EngineInput {

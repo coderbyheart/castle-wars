@@ -13,6 +13,7 @@ starts.
 ## How it works
 
 ### Phase 1 — Building (turn based, hidden)
+
 - Each player has **100 pixel-units** of budget. One grid cell costs 1 unit
   (any brush size — the brush is just a convenience), erasing refunds what a
   cell cost, but each player may undo/erase at most **25 pixels**.
@@ -28,17 +29,18 @@ starts.
 - While drawing, **no gravity is in effect** — pixels float freely in mid-air.
 
 ### Phase 2 — Combat
+
 - The instant the battle starts, the drawings become **rigid solid matter**:
-  * Neighbouring pixels (4-connectivity) form connected components that hold
+  - Neighbouring pixels (4-connectivity) form connected components that hold
     together — **overhangs, arches and towers need no support from below**,
     only a connection to grounded matter.
-  * A piece cut loose from the ground **falls as one rigid body**, keeping
+  - A piece cut loose from the ground **falls as one rigid body**, keeping
     its shape.
-  * A resting piece whose **centre of mass lies outside its support span
+  - A resting piece whose **centre of mass lies outside its support span
     topples over** — pivoting around the edge of its base. Build balanced
     structures, or use balance as a weapon: blast one side of a tower and
     watch it tip.
-  * Physical matter can even pile up on a soldier's head (it just rests there).
+  - Physical matter can even pile up on a soldier's head (it just rests there).
 - Each player commands their soldier to:
   - **Rocket** — flies in a dead-straight line, explosive,
   - **Cannonball** — launched ballistically and follows gravity, bigger blast,
@@ -87,7 +89,7 @@ starts.
 ## Running
 
 1. Install [Godot 4.2+](https://godotengine.org/download).
-2. Open this folder as a project (*Project → Open* / *Import*).
+2. Open this folder as a project (_Project → Open_ / _Import_).
 3. Press **F5**.
 
 Hotseat play needs nothing else. For **online play** the game needs the URL of
@@ -145,12 +147,12 @@ SESSION** for up to two hours after going idle.
 The backend lives in [`serverless/`](serverless/) — TypeScript throughout,
 defined with the AWS CDK and deployed as one stack:
 
-| resource | purpose |
-|---|---|
-| API Gateway WebSocket | the `wss://` endpoint the game speaks to |
-| Lambda (`SocketHandler`) | thin adapter around the pure rules engine (`src/engine/rules.ts`) |
+| resource                            | purpose                                                            |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| API Gateway WebSocket               | the `wss://` endpoint the game speaks to                           |
+| Lambda (`SocketHandler`)            | thin adapter around the pure rules engine (`src/engine/rules.ts`)  |
 | DynamoDB `Sessions` + `Connections` | session state with optimistic locking; idle sessions reaped by TTL |
-| S3 + CloudFront | hosts the browser build of the game |
+| S3 + CloudFront                     | hosts the browser build of the game                                |
 
 ```bash
 cd serverless
@@ -182,7 +184,8 @@ and syncs it to the CDN. The same URL can be baked into desktop builds with
 Every game action has a large visual button on screen, so the game can be
 played entirely by touch on an Android tablet (only the name fields use the
 on-screen keyboard):- **Start / handoff / game over:** `START BUILDING`, `CONTINUE` / `START BATTLE`,
-  and `PLAY AGAIN` buttons.
+and `PLAY AGAIN` buttons.
+
 - **Building:** drag on your half to paint. The circular brush wheel on the
   left selects `1x1` / `2x2` / `3x3`, and the circular tool wheel on the right
   selects `PAINT` or `ERASE` mode. Tap `DONE` in the top-right corner to hand
@@ -212,11 +215,11 @@ on-screen keyboard):- **Start / handoff / game over:** `START BUILDING`, `CONTIN
 ./build.sh          # -> build/pixel-blaster, a single executable with the game embedded
 ```
 
-On first run the script downloads Godot's official Linux *release* template
+On first run the script downloads Godot's official Linux _release_ template
 (streams just the one required file out of the template package, ~100 MB) and
 caches it in `~/.cache/pixel-blaster/<version>/` for future builds. If you
 already have export templates installed (e.g. Arch's `godot-export-templates`
-package, or via *Editor → Manage Export Templates*), they are used as-is.
+package, or via _Editor → Manage Export Templates_), they are used as-is.
 
 - `./build.sh --web` — build the browser (WASM) version instead, into `build/web/`
 - `./build.sh --no-fetch` — never download anything
@@ -232,7 +235,7 @@ The script runs a headless smoke test on the produced binary automatically.
 (cd build/web && python3 -m http.server)     # local preview at http://localhost:8000/
 ```
 
-The Web export is built *without* thread support, so it also runs on hosts that
+The Web export is built _without_ thread support, so it also runs on hosts that
 cannot send the cross-origin-isolation (`COOP`/`COEP`) HTTP headers that
 threaded Godot builds require.
 
@@ -246,35 +249,37 @@ Conventional Commits to determine the next version, writes that version into
 exports, and publishes them as GitHub release assets. The Web export is also
 deployed to **https://coderbyheart.github.io/castle-wars/**.
 
-One-time setup in the repository: *Settings → Pages → Build and deployment →
-Source: GitHub Actions*.
+One-time setup in the repository: _Settings → Pages → Build and deployment →
+Source: GitHub Actions_.
 
 ## Controls
 
 ### Building (mouse, touch, or circular wheels)
-| Input | Action |
-|---|---|
-| Drag (left mouse / finger) | paint pixels (spends budget) |
-| Right mouse, or the right tool wheel's `ERASE` segment + drag | erase own pixels (refunds budget; max 25 pixels erased per player) |
-| The right tool wheel's `PAINT` segment | switch back from erasing to painting |
-| `1` / `2` / `3`, or the left brush wheel's `1x1` / `2x2` / `3x3` segments | brush size (1×1 / 2×2 / 3×3) |
-| `Enter` or the top-right `DONE` button | finish your drawing, hand over |
+
+| Input                                                                     | Action                                                             |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Drag (left mouse / finger)                                                | paint pixels (spends budget)                                       |
+| Right mouse, or the right tool wheel's `ERASE` segment + drag             | erase own pixels (refunds budget; max 25 pixels erased per player) |
+| The right tool wheel's `PAINT` segment                                    | switch back from erasing to painting                               |
+| `1` / `2` / `3`, or the left brush wheel's `1x1` / `2x2` / `3x3` segments | brush size (1×1 / 2×2 / 3×3)                                       |
+| `Enter` or the top-right `DONE` button                                    | finish your drawing, hand over                                     |
 
 ### Combat (keyboard or touch wheel/pad, hotseat — active player uses the controls)
-| Input | Action |
-|---|---|
-| `A` / `D` (or arrows), or hold the left pad's left/right wedges | turn to face that way (free, even with no moves left), then walk while held (limited per turn, auto-climbs 1-cell steps) |
-| `Shift` or the action wheel's `JUMP` segment | **jump** (~6 cells high — hop out of your fort, over walls) |
-| `J` (hold) or hold the `JETPACK` segment | **jetpack** — fly upward for up to 4 seconds of fuel per turn (red vertical gauge while in use) |
-| `W` / `S` (or arrows), or hold the left pad's up/down wedges | aim up / down (including below horizontal) |
-| `Q` / `E`, or hold the outer `PWR +` / `PWR -` buttons | increase / decrease power (cannonball) |
-| `1` or the `ROCKET` segment | select rocket |
-| `2` or the `CANNON` segment | select cannon |
-| `3` or the `PICKAXE` segment | select pickaxe (aim with W/S, tap the centre `SWING` button / press Space instantly — no countdown; 1 block / 10 moves per swing) |
-| `Space` (hold 0.7 s) or hold the centre `FIRE` button | charge and fire the selected rocket/cannon (countdown and progress bar above the soldier); the pickaxe swings instantly |
-| `Enter` or the top-right `END TURN` button | end your turn (if you have not fired yet, asks for confirmation with a 1 s lockout before a second press confirms); then `Enter` or `CONFIRM TURN` starts the other player's turn |
-| `F11` (or Alt+Enter) or `FULLSCREEN` button | toggle fullscreen |
-| `Esc` or `QUIT` button | quit game; `Enter` / `PLAY AGAIN` on the end screen restarts |
+
+| Input                                                           | Action                                                                                                                                                                            |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `A` / `D` (or arrows), or hold the left pad's left/right wedges | turn to face that way (free, even with no moves left), then walk while held (limited per turn, auto-climbs 1-cell steps)                                                          |
+| `Shift` or the action wheel's `JUMP` segment                    | **jump** (~6 cells high — hop out of your fort, over walls)                                                                                                                       |
+| `J` (hold) or hold the `JETPACK` segment                        | **jetpack** — fly upward for up to 4 seconds of fuel per turn (red vertical gauge while in use)                                                                                   |
+| `W` / `S` (or arrows), or hold the left pad's up/down wedges    | aim up / down (including below horizontal)                                                                                                                                        |
+| `Q` / `E`, or hold the outer `PWR +` / `PWR -` buttons          | increase / decrease power (cannonball)                                                                                                                                            |
+| `1` or the `ROCKET` segment                                     | select rocket                                                                                                                                                                     |
+| `2` or the `CANNON` segment                                     | select cannon                                                                                                                                                                     |
+| `3` or the `PICKAXE` segment                                    | select pickaxe (aim with W/S, tap the centre `SWING` button / press Space instantly — no countdown; 1 block / 10 moves per swing)                                                 |
+| `Space` (hold 0.7 s) or hold the centre `FIRE` button           | charge and fire the selected rocket/cannon (countdown and progress bar above the soldier); the pickaxe swings instantly                                                           |
+| `Enter` or the top-right `END TURN` button                      | end your turn (if you have not fired yet, asks for confirmation with a 1 s lockout before a second press confirms); then `Enter` or `CONFIRM TURN` starts the other player's turn |
+| `F11` (or Alt+Enter) or `FULLSCREEN` button                     | toggle fullscreen                                                                                                                                                                 |
+| `Esc` or `QUIT` button                                          | quit game; `Enter` / `PLAY AGAIN` on the end screen restarts                                                                                                                      |
 
 ## Tuning
 

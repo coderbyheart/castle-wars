@@ -815,7 +815,6 @@ func build_touch_controls() -> void:
 	ui_controls.add_child(build_controls)
 
 	brush_wheel = BuildWheelGd.new()
-	brush_wheel.position = _saved_brush_wheel_position if _saved_brush_wheel_position.x >= 0.0 else Vector2(12.0, 470.0)
 	brush_wheel.size = Vector2(236.0, 236.0)
 	brush_wheel.setup("brush", [
 		{"label": "1x1", "value": 1},
@@ -828,7 +827,6 @@ func build_touch_controls() -> void:
 	_ui_blockers.append(brush_wheel)
 
 	tool_wheel = BuildWheelGd.new()
-	tool_wheel.position = _saved_tool_wheel_position if _saved_tool_wheel_position.x >= 0.0 else Vector2(screen_w() - 248.0, 470.0)
 	tool_wheel.size = Vector2(236.0, 236.0)
 	tool_wheel.setup("tool", [
 		{"label": "PAINT", "value": 0},
@@ -838,6 +836,11 @@ func build_touch_controls() -> void:
 	tool_wheel.drag_finished.connect(_on_tool_wheel_moved)
 	build_controls.add_child(tool_wheel)
 	_ui_blockers.append(tool_wheel)
+
+	# The touch controls sit on the left and right screen edges, vertically
+	# centered: the brush wheel on the left, the tool wheel on the right.
+	brush_wheel.position = _saved_brush_wheel_position if _saved_brush_wheel_position.x >= 0.0 else Vector2(12.0, (screen_h() - brush_wheel.size.y) * 0.5)
+	tool_wheel.position = _saved_tool_wheel_position if _saved_tool_wheel_position.x >= 0.0 else Vector2(screen_w() - tool_wheel.size.x - 12.0, (screen_h() - tool_wheel.size.y) * 0.5)
 
 	# Done sits in the top-right corner during building.
 	done_btn = make_ui_button("DONE", Vector2(164.0, 42.0), 18)
@@ -876,12 +879,10 @@ func build_touch_controls() -> void:
 	action_wheel.drag_finished.connect(_on_action_wheel_moved)
 	combat_controls.add_child(action_wheel)
 
-	# The combat controls sit around the horizontal center of the screen:
-	# the move pad to its left, the action wheel to its right.
-	var pad_gap := 16.0
-	var controls_left: float = (screen_w() - (move_pad.size.x + pad_gap + action_wheel.size.x)) * 0.5
-	move_pad.position = _saved_pad_position if _saved_pad_position.x >= 0.0 else Vector2(controls_left, 464.0)
-	action_wheel.position = _saved_wheel_position if _saved_wheel_position.x >= 0.0 else Vector2(controls_left + move_pad.size.x + pad_gap, 464.0)
+	# The touch controls sit on the left and right screen edges, vertically
+	# centered: the move pad on the left, the action wheel on the right.
+	move_pad.position = _saved_pad_position if _saved_pad_position.x >= 0.0 else Vector2(6.0, (screen_h() - move_pad.size.y) * 0.5)
+	action_wheel.position = _saved_wheel_position if _saved_wheel_position.x >= 0.0 else Vector2(screen_w() - action_wheel.size.x - 6.0, (screen_h() - action_wheel.size.y) * 0.5)
 
 	# End turn sits in the top-right corner during battle.
 	end_turn_btn = make_ui_button("END TURN", Vector2(164.0, 42.0), 18)

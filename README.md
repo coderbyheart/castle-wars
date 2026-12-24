@@ -192,13 +192,14 @@ and `PLAY AGAIN` buttons.
   left selects `1x1` / `2x2` / `3x3`, and the circular tool wheel on the right
   selects `PAINT` or `ERASE` mode. Tap `DONE` in the top-right corner to hand
   over.
-- **Combat:** a circular movement pad sits to the left of the screen's
-  horizontal center: hold its left/right wedges to walk and its up/down wedges
-  to aim. Two round outer buttons, `PWR -` / `PWR +`, control cannon power. The
-  circular action wheel to the right of the center has five segments — `JUMP`
-  (tap), `JETPACK` (hold), `ROCKET`, `CANNON`, and `PICKAXE` (tap to select) —
-  with a central `FIRE` button (hold to charge and fire; it becomes `SWING` for
-  the pickaxe). `END TURN` is in the top-right corner.
+- **Combat:** a circular movement pad sits on the left screen edge,
+  vertically centered: hold its left/right wedges to walk and its up/down
+  wedges to aim. Two round outer buttons, `PWR -` / `PWR +`, control cannon
+  power. The circular action wheel on the right screen edge (also vertically
+  centered) has five segments — `JUMP` (tap), `JETPACK` (hold), `ROCKET`,
+  `CANNON`, and `PICKAXE` (tap to select) — with a central `FIRE` button (hold
+  to charge and fire; it becomes `SWING` for the pickaxe). `END TURN` is in
+  the top-right corner.
 - **Moving controls:** both build wheels and both combat controls have a
   `DRAG` handle along their top edge. Drag the handle to reposition that
   control anywhere on screen; the positions are remembered for later turns and

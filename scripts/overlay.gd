@@ -143,9 +143,19 @@ func _draw() -> void:
 				draw_rect(Rect2(pp.x - 1.5, pp.y - 1.5, 3.0, 3.0), col)
 			else:
 				draw_rect(Rect2(pp.x - 1.5, pp.y - 1.5, 3.0, 3.0), Color(1.0, 0.78, 0.35, 1.0))
+		elif e["kind"] == "snow":
+			# flurry kicked up by soldiers ploughing through the cover
+			var fp: Vector2 = e["pos"]
+			var fs: float = float(e.get("s", 2.0))
+			draw_rect(Rect2(fp.x - fs * 0.5, fp.y - fs * 0.5, fs, fs), Color(0.95, 0.98, 1.0, (1.0 - k) * 0.9))
 		else:
 			var pp: Vector2 = e["pos"]
 			draw_rect(Rect2(pp.x - 1.5, pp.y - 1.5, 3.0, 3.0), Color(1.0, 0.8, 0.4, 1.0 - k))
+
+	# December ambience: snowflakes drifting across the whole screen
+	for fl in main.snow_flakes:
+		var fls: float = fl["s"]
+		draw_rect(Rect2(float(fl["x"]), float(fl["y"]), fls, fls), Color(0.95, 0.97, 1.0, 0.7))
 
 	_draw_hearts(w)
 

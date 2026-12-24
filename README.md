@@ -57,6 +57,12 @@ starts.
   movement, shots and blasts like solid terrain but are **indestructible** —
   neither explosions nor the pickaxe can break them. Like fortifications they
   fall (and can topple) into holes if the ground under them is blasted away.
+- **In December it snows** (purely decorative): flakes drift down all match
+  long and a soft white cover slowly builds up on every exposed top surface —
+  ground, fortifications, rocks and barrels alike. Explosions melt a round
+  patch out of it and soldiers shovel it aside as they walk, kicking up
+  little flurries; the snowfall slowly fills the craters back in. It has no
+  effect on the rules whatsoever.
 - Each side also gets the **same random number (0–3) of oil barrels**. A
   projectile hitting a barrel explodes normally, and the blast catapults the
   barrel away and sets it burning; it explodes **1.5 seconds later** with a

@@ -19,12 +19,14 @@ const GH := 90           # grid height (GH * CELL = 720)
 const FLOOR_ROW := 80    # rows >= FLOOR_ROW form the destructible ground
 const TOPPLE_STEP := 0.21        # ~12° of toppling rotation per physics pass
 const BALANCE_EPS := 0.25        # tolerance beyond the contact span (in cells)
+const SNOW_MAX := 4              # deepest decorative snow cover, in screen px per cell
 
 var sol: PackedByteArray       # 1 = solid
 var own: PackedByteArray       # 0 = nobody, 1 = player one, 2 = player two
 var charge: PackedInt32Array   # build-units paid per painted cell (eraser refunds)
 var rock: PackedByteArray      # 1 = indestructible neutral rock cell
 var barrel_id: PackedInt32Array  # 0 = none, >0 = oil barrel group id
+var snow: PackedByteArray       # December ambience: snow depth (0..SNOW_MAX px) per air cell
 
 # RNG used for the random map layout (boulders + barrels). In online rounds
 # the server dictates the seed so both clients generate the identical map;
@@ -45,6 +47,7 @@ func _init(rng: RandomNumberGenerator = null) -> void:
 	charge.resize(n)
 	rock.resize(n)
 	barrel_id.resize(n)
+	snow.resize(n)
 	# The ground is destructible fortification matter too (neutral owner 0).
 	for y in range(FLOOR_ROW, GH):
 		for x in range(GW):
@@ -317,6 +320,129 @@ func clear_cell(x: int, y: int) -> void:
 	sol[i] = 0
 	own[i] = 0
 	charge[i] = 0
+
+
+# ---------------------------------------------------------------------------
+# December snow — purely decorative: never serialized, never validated by the
+# server, and each client simulates its own little layer.
+# ---------------------------------------------------------------------------
+
+## One snowfall pass, run every few seconds while a round is going: the
+## existing cover is validated against the current world (snow falls when its
+## support is blasted away and is crushed when matter moves into its cell),
+## then fresh flakes settle on every exposed top surface — ground,
+## fortifications, rocks and barrels alike — each cell gaining up to SNOW_MAX.
+func snow_step(gain_chance: float) -> void:
+	# validate + fall, bottom rows first so a whole column settles in one pass
+	for y in range(GH - 1, -1, -1):
+		for x in range(GW):
+			var i := y * GW + x
+			var d := snow[i]
+			if d == 0:
+				continue
+			if sol[i] == 1:
+				snow[i] = 0   # matter moved into the cell — the cover is crushed
+				continue
+			if y == GH - 1 or sol[i + GW] == 1 or snow[i + GW] > 0:
+				continue   # still resting on a surface (or a pile) below
+			# support gone: fall to the first free cell above the next surface
+			var ny := y + 1
+			while ny < GH and sol[ny * GW + x] == 0 and snow[ny * GW + x] == 0:
+				ny += 1
+			var li := (ny - 1) * GW + x
+			if ny < GH and snow[ny * GW + x] > 0:
+				# pile onto the existing cover, the overflow stacks on top of it
+				var take := mini(SNOW_MAX - snow[ny * GW + x], d)
+				snow[ny * GW + x] += take
+				d -= take
+				if d > 0:
+					snow[li] = d
+			else:
+				snow[li] = d
+			snow[i] = 0
+	# fresh flakes settle on every exposed top surface
+	for y in range(GH):
+		for x in range(GW):
+			var i := y * GW + x
+			if snow[i] >= SNOW_MAX or sol[i] == 1:
+				continue
+			if y > 0 and sol[i - GW] == 1:
+				continue   # roofed over — no flakes settle inside pockets
+			if (y == GH - 1 or sol[i + GW] == 1) and randf() < gain_chance:
+				snow[i] += 1
+
+
+## Explosions give off heat: every snow cell in (and just past) the blast
+## melts away. The crater slowly whites over again as the snowfall continues.
+func melt_snow(center: Vector2, radius: float) -> void:
+	var rr := radius + CELL
+	var rc := int(ceil(rr / CELL)) + 1
+	var cxi := int(center.x / CELL)
+	var cyi := int(center.y / CELL)
+	for x in range(maxi(0, cxi - rc), mini(GW - 1, cxi + rc) + 1):
+		for y in range(maxi(0, cyi - rc), mini(GH - 1, cyi + rc) + 1):
+			var i := y * GW + x
+			if snow[i] == 0:
+				continue
+			var dx := (x + 0.5) * CELL - center.x
+			var dy := (y + 0.5) * CELL - center.y
+			if sqrt(dx * dx + dy * dy) <= rr:
+				snow[i] = 0
+
+
+## A soldier moving through the cover: the snow cells in the foot span are
+## shovelled aside and piled up just OUTSIDE the span, so it never lands back
+## under the soldier's feet — towards `dir` when walking (ploughing a bank
+## along the path), split to both sides when `dir` is 0 (a landing). Piles are
+## capped at SNOW_MAX; whatever does not fit is kicked into the air by the
+## caller. Returns the displaced depth in px, for the flurry effect.
+@warning_ignore("integer_division")
+func snow_plough(cx: float, foot_y: float, dir: int) -> int:
+	var row := int(foot_y / CELL) - 1
+	if row < 0 or row >= GH:
+		return 0
+	var x0 := maxi(0, int((cx - 9.0) / CELL))
+	var x1 := mini(GW - 1, int((cx + 9.0) / CELL))
+	var total := 0
+	var left_amt := 0
+	var right_amt := 0
+	for x in range(x0, x1 + 1):
+		var i := row * GW + x
+		var d := snow[i]
+		if d == 0 or sol[i] == 1:
+			continue
+		snow[i] = 0
+		total += d
+		if dir == 0:
+			# landing: shove both ways evenly
+			left_amt += (d + 1) / 2
+			right_amt += d - (d + 1) / 2
+		elif dir > 0:
+			# walking: two thirds heap up ahead of the boots
+			left_amt += (d + 1) / 3
+			right_amt += d - (d + 1) / 3
+		else:
+			right_amt += (d + 1) / 3
+			left_amt += d - (d + 1) / 3
+	if total > 0:
+		var rest := _snow_deposit(x0 - 1, row, left_amt)
+		_snow_deposit(x0 - 2, row, rest)
+		rest = _snow_deposit(x1 + 1, row, right_amt)
+		_snow_deposit(x1 + 2, row, rest)
+	return total
+
+
+## Pile `amount` px of snow onto cell (x, row). Returns what did not fit.
+func _snow_deposit(x: int, row: int, amount: int) -> int:
+	if x < 0 or x >= GW or amount <= 0:
+		return amount
+	var i := row * GW + x
+	if sol[i] == 1:
+		return amount
+	var take := mini(SNOW_MAX - snow[i], amount)
+	if take > 0:
+		snow[i] += take
+	return amount - take
 
 
 ## Count distinct solid fortification cells crossed by the segment from -> to.

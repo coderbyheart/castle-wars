@@ -47,6 +47,11 @@ const BARREL_BLAST_RADIUS := 44.0 # same as a cannonball blast
 const BARREL_LAUNCH_SPEED := 300.0
 const BARREL_LAUNCH_LIFT := 210.0
 const BARREL_GRAVITY := 900.0
+# December ambience — decorative snowfall, never part of the game rules
+const SNOW_FORCE := false        # dev shortcut: snow also outside December
+const SNOW_TICK := 0.5          # seconds between snow accumulation passes
+const SNOW_GAIN_CHANCE := 0.03  # chance per exposed surface cell and tick to gain 1 px
+const SNOW_FLAKE_COUNT := 110   # drifting snowflakes across the screen
 const HAIR_OPTIONS := [
 	{"name": "Brown", "color": Color(0.25, 0.18, 0.12)},
 	{"name": "Black", "color": Color(0.08, 0.07, 0.09)},
@@ -111,6 +116,11 @@ var mouse_has := false
 var settle_acc := 0.0
 var stars := PackedVector2Array()
 var star_angle := 0.0
+# December ambience (see the SNOW_* constants)
+var snow_month := false
+var snow_acc := 0.0             # snowfall accumulation timer
+var snow_time := 0.0           # wall clock driving the flake drift wiggle
+var snow_flakes: Array = []     # drifting flakes: {"x","y","speed","amp","phase","seed","s"}
 
 # ----------------------------- online multiplayer ----------------------------
 # See /PROTOCOL.md. The server enforces every discrete rule; the player whose
@@ -227,6 +237,21 @@ func _ready() -> void:
 		var sr := sqrt(randf()) * 740.0
 		stars.append(star_pivot + Vector2(cos(sa), sin(sa)) * sr)
 
+	# December ambience: gentle snowfall, whose cover slowly builds up on
+	# every exposed top surface while the match unfolds
+	snow_month = SNOW_FORCE or Time.get_date_dict_from_system().month == 12
+	if snow_month:
+		for i in range(SNOW_FLAKE_COUNT):
+			snow_flakes.append({
+				"x": randf() * screen_w(),
+				"y": randf() * screen_h(),
+				"speed": randf_range(24.0, 52.0),
+				"amp": randf_range(5.0, 16.0),
+				"phase": randf_range(0.4, 1.3),
+				"seed": randf() * TAU,
+				"s": 1.5 if randf() < 0.6 else 2.5,
+			})
+
 	# on-top overlay renderer (z_index keeps it above the soldiers)
 	overlay_node = OverlayGd.new()
 	overlay_node.main = self
@@ -265,6 +290,35 @@ func _ready() -> void:
 func _process(dt: float) -> void:
 	enter_lock = maxf(0.0, enter_lock - dt)
 	star_angle = fmod(star_angle + STAR_SPIN_SPEED * dt, TAU)
+	if snow_month:
+		snow_time += dt
+		for fl in snow_flakes:
+			# gentle sideways wind wiggle, wrapping around the screen edges
+			var fx := float(fl["x"]) + cos(snow_time * float(fl["phase"]) + float(fl["seed"])) * float(fl["amp"]) * dt
+			if fx < 0.0:
+				fx += screen_w()
+			elif fx >= screen_w():
+				fx -= screen_w()
+			fl["x"] = fx
+			var fy := float(fl["y"]) + float(fl["speed"]) * dt
+			# a flake settles the moment it reaches a surface (so it visibly
+			# joins the cover it builds up) — but never over hidden matter,
+			# where visibly halting flakes would outline the opponent's
+			# secret fort under the build-phase curtain
+			var settled := false
+			if fy >= 0.0:
+				var ccx := int(fx / Forts.CELL)
+				var ccy := int(fy / Forts.CELL)
+				if Forts.in_bounds(ccx, ccy) and forts.is_cell_solid(ccx, ccy):
+					var o: int = forts.own[ccy * Forts.GW + ccx]
+					settled = o == 0 or fort_shown[o]
+			if settled or fy > screen_h() + 4.0:
+				# landed on the cover (or fell past the world) — a fresh
+				# flake drifts back in overhead, so the fall never loops
+				fl["y"] = randf_range(-20.0, -4.0)
+				fl["x"] = randf() * screen_w()
+			else:
+				fl["y"] = fy
 	overlay_node.queue_redraw()
 	queue_redraw()
 	update_hud()
@@ -273,10 +327,17 @@ func _process(dt: float) -> void:
 
 
 func _physics_process(dt: float) -> void:
+	# where each soldier started the tick — moved feet plough the snow cover
+	var tick_pos := PackedVector2Array()
+	for f in figs:
+		tick_pos.append(f.pos)
 	for e in effects:
 		e["t"] = float(e["t"]) + dt
 		if e["kind"] == "spark":
 			e["vel"] = e["vel"] + Vector2(0.0, 700.0) * dt
+			e["pos"] = e["pos"] + e["vel"] * dt
+		elif e["kind"] == "snow":
+			e["vel"] = e["vel"] + Vector2(0.0, 480.0) * dt
 			e["pos"] = e["pos"] + e["vel"] * dt
 		elif e["kind"] == "ember":
 			_update_ember(e, dt)
@@ -313,6 +374,10 @@ func _physics_process(dt: float) -> void:
 			for i in range(6):
 				var a := randf() * 0.7 - 0.35
 				effects.append({"kind": "spark", "pos": f.pos + Vector2((randf() - 0.5) * 14.0, -2.0), "vel": Vector2(signf(randf() - 0.5) * (50.0 + randf() * 60.0), -absf(sin(a)) * 60.0), "t": 0.0, "dur": 0.3})
+			if snow_month:
+				# hard landings slam into the cover, throwing up a flurry
+				var kicked: int = forts.snow_plough(f.pos.x, f.pos.y, 0)
+				_snow_kick(f.pos.x, f.pos.y, 0, kicked, 6)
 
 	match state:
 		State.BUILD:
@@ -345,6 +410,21 @@ func _physics_process(dt: float) -> void:
 		_:
 			pass
 
+	# December ambience: the cover builds up while the round is being played,
+	# and soldiers moving across it shovel it away from under their feet
+	if snow_month:
+		snow_acc += dt
+		if snow_acc >= SNOW_TICK and state != State.HANDOFF and state != State.GAMEOVER:
+			snow_acc = 0.0
+			forts.snow_step(SNOW_GAIN_CHANCE)
+		for fi in range(figs.size()):
+			var f: Figure = figs[fi]
+			var dx := f.pos.x - tick_pos[fi].x
+			if f.grounded and absf(dx) >= 1.0:
+				var dir := 1 if dx > 0.0 else -1
+				var kicked: int = forts.snow_plough(f.pos.x, f.pos.y, dir)
+				_snow_kick(f.pos.x, f.pos.y, dir, kicked, 3)
+
 
 func _spawn_ember(pos: Vector2, vel: Vector2, cool_dur: float) -> void:
 	effects.append({
@@ -357,6 +437,21 @@ func _spawn_ember(pos: Vector2, vel: Vector2, cool_dur: float) -> void:
 		"cool": 0.0,
 		"cool_dur": cool_dur,
 	})
+
+
+## Snow kicked up by a soldier ploughing or landing in the cover.
+@warning_ignore("integer_division")
+func _snow_kick(cx: float, foot_y: float, dir: int, displaced: int, max_puffs: int) -> void:
+	var n := mini((displaced + 1) / 2, max_puffs)
+	for _i in range(n):
+		effects.append({
+			"kind": "snow",
+			"pos": Vector2(cx + randf_range(-8.0, 8.0), foot_y - randf_range(1.0, 5.0)),
+			"vel": Vector2(-dir * randf_range(10.0, 70.0) + randf_range(-25.0, 25.0), -randf_range(50.0, 130.0)),
+			"s": randf_range(1.5, 2.5),
+			"t": 0.0,
+			"dur": 0.45 + randf() * 0.35,
+		})
 
 
 func _update_ember(e: Dictionary, dt: float) -> void:
@@ -431,6 +526,23 @@ func _draw() -> void:
 			if o == 0 or not fort_shown[o]:
 				continue
 			draw_rect(Rect2(x * Forts.CELL, y * Forts.CELL, Forts.CELL, Forts.CELL), Forts.color_for(o))
+	# December snow: a soft white cover on every exposed top surface. Snow
+	# resting on a hidden player's cells is not drawn, so the cover never
+	# outlines the opponent's secret fort under the build-phase curtain.
+	for y in range(Forts.GH):
+		for x in range(Forts.GW):
+			var si := y * Forts.GW + x
+			var sd: int = forts.snow[si]
+			if sd == 0 or forts.sol[si] == 1:
+				continue
+			if y < Forts.GH - 1:
+				var bo: int = forts.own[si + Forts.GW]
+				if bo != 0 and not fort_shown[bo]:
+					continue
+			draw_rect(Rect2(x * Forts.CELL, (y + 1) * Forts.CELL - sd, Forts.CELL, sd), Color(0.93, 0.95, 1.0, 0.95))
+			if sd >= Forts.SNOW_MAX:
+				# full-depth cover gets a bright crisp top edge
+				draw_rect(Rect2(x * Forts.CELL, (y + 1) * Forts.CELL - sd, Forts.CELL, 1.0), Color(1.0, 1.0, 1.0))
 
 
 # ---------------------------------------------------------------------------
@@ -1781,6 +1893,7 @@ func explode_at(center: Vector2, radius: float) -> void:
 	# pixels between the blast and the soldier absorb 50% of the blast each,
 	# so this must be checked against the walls before they are destroyed.
 	_online_ignite_batch.clear()
+	forts.melt_snow(center, radius)   # decorative December cover melts in the heat
 	var victims := []
 	for f in figs:
 		var reach := forts.attenuated_radius(center, f.center(), radius)
@@ -2666,6 +2779,7 @@ func _on_online_peer_exploded(m: Dictionary) -> void:
 	var pos_v: Array = m.get("pos", [0.0, 0.0])
 	var center := Vector2(float(pos_v[0]), float(pos_v[1]))
 	var radius := float(m.get("radius", 30.0))
+	forts.melt_snow(center, radius)   # decorative December cover melts in the heat
 	var damaged := []
 	var destroyed = m.get("destroyed", [])
 	if destroyed is Array:

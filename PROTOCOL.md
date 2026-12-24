@@ -85,28 +85,28 @@ structural rules.
 
 ### Client → server
 
-| type             | fields                                                                        | valid when                          | server validates                                                                                     |
-| ---------------- | ----------------------------------------------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `ping`           | –                                                                             | always                              | –                                                                                                    |
-| `create_session` | `name`, `hair` (0–4), `shirt` (0–5)                                           | not in a session                    | name length 1–16 → player 1 + new 6-char code                                                        |
-| `join_session`   | `code`, `name`, `hair`, `shirt`                                               | not in a session                    | session exists, phase `lobby`, slot free → player 2                                                  |
-| `rejoin`         | `sessionId`, `token`                                                          | not in a session                    | token matches → rebinding to the new socket                                                          |
-| `start_game`     | –                                                                             | `lobby`, both connected             | → round 1                                                                                            |
-| `paint`          | `cells: [[x,y],...]`                                                          | build phase, before my `build_done` | each cell: in bounds, `y < 80`, **own half**, not already mine; `budget ≥ 1` per new cell            |
-| `erase`          | `cells: [[x,y],...]`                                                          | build phase, before my `build_done` | cells are my own painted cells; `undoUsed + n ≤ 25`; refund 1/cell                                   |
-| `build_done`     | `figPos: [x,y]` (lifted soldier position)                                     | build phase, not already done       | announced to both; the second one starts the battle                                                  |
-| `move`           | `dist` (px walked, > 0)                                                       | battle, my turn, no pending confirm | accumulated `≤ 230 px` (+1 px tolerance)                                                             |
-| `jet`            | `dt` (seconds of thrust)                                                      | battle, my turn                     | accumulated `≤ 4 s` (+0.05 s tolerance)                                                              |
-| `jump`           | –                                                                             | battle, my turn                     | rate-limited (30/turn)                                                                               |
-| `fire`           | `sq`, `w` (0 rocket / 1 cannon), `ang`, `pwr`, `o` (muzzle px), `fc` (facing) | battle, my turn, not fired yet      | **one shot per turn** → relayed to opponent                                                          |
-| `pickaxe`        | `sq`, `cell: [x,y] \| null`                                                   | battle, my turn                     | swing costs **10 px** of the move budget; `null` = free whiff → relayed                              |
-| `snapshot`       | `sq`, `t`, `st`, `figs` (both soldiers' transient state)                      | battle, my turn                     | relayed to the opponent (~15 Hz)                                                                     |
-| `event`          | `sq`, `kind: "explode"`, `pos`, `radius`, `destroyed`, `victims`, `ignited`   | battle, my turn                     | lives updated monotonically (a life total never goes back up); **0 → game over** broadcast → relayed |
-| `sync_world`     | `sq`, `world` (full serialized world)                                         | battle, my turn                     | relayed (sent in reply to `world_request` and when a shot resolves)                                  |
-| `end_turn`       | `world` (full serialized world)                                               | battle, my turn                     | stores world, offers turn to opponent                                                                |
-| `confirm_turn`   | –                                                                             | battle, I am the offered player     | → my turn starts (budgets reset by server rule)                                                      |
-| `rematch`        | –                                                                             | `gameover`                          | both players must send it → new round (sides swap, starter alternates, new map seed)                 |
-| `leave`          | –                                                                             | in a session                        | marks me disconnected, peer notified                                                                 |
+| type             | fields                                                                        | valid when                          | server validates                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `ping`           | –                                                                             | always                              | –                                                                                                          |
+| `create_session` | `name`, `hair` (0–4), `shirt` (0–5)                                           | not in a session                    | name length 1–16 → player 1 + new 6-char code                                                              |
+| `join_session`   | `code`, `name`, `hair`, `shirt`                                               | not in a session                    | session exists, phase `lobby`, slot free → player 2                                                        |
+| `rejoin`         | `sessionId`, `token`                                                          | not in a session                    | token matches → rebinding to the new socket                                                                |
+| `start_game`     | –                                                                             | `lobby`, both connected             | → round 1                                                                                                  |
+| `paint`          | `cells: [[x,y],...]`                                                          | build phase, before my `build_done` | each cell: in bounds, `y < 80`, **own half**, not already mine; `budget ≥ 1` per new cell                  |
+| `erase`          | `cells: [[x,y],...]`                                                          | build phase, before my `build_done` | cells are my own painted cells; `undoUsed + n ≤ 25`; refund 1/cell                                         |
+| `build_done`     | `figPos: [x,y]` (lifted soldier position)                                     | build phase, not already done       | announced to both; the second one starts the battle                                                        |
+| `move`           | `dist` (px walked, > 0)                                                       | battle, my turn, no pending confirm | accumulated `≤ 230 px` (+1 px tolerance)                                                                   |
+| `jet`            | `dt` (seconds of thrust)                                                      | battle, my turn                     | accumulated `≤ 4 s` (+0.05 s tolerance)                                                                    |
+| `jump`           | –                                                                             | battle, my turn                     | rate-limited (30/turn)                                                                                     |
+| `fire`           | `sq`, `w` (0 rocket / 1 cannon), `ang`, `pwr`, `o` (muzzle px), `fc` (facing) | battle, my turn, not fired yet      | **one shot per turn** → relayed to opponent                                                                |
+| `pickaxe`        | `sq`, `cell: [x,y] \| null`                                                   | battle, my turn                     | swing costs **10 px** of the move budget; `null` = free whiff → relayed                                    |
+| `snapshot`       | `sq`, `t`, `st`, `figs` (both soldiers' transient state)                      | battle, my turn                     | relayed to the opponent (~15 Hz)                                                                           |
+| `event`          | `sq`, `kind: "explode"`, `pos`, `radius`, `destroyed`, `victims`, `ignited`   | battle, my turn                     | lives updated monotonically (a life total never goes back up); **0 → game over** broadcast → relayed       |
+| `sync_world`     | `sq`, `world` (full serialized world)                                         | battle, my turn                     | relayed (sent in reply to `world_request` and when a shot resolves)                                        |
+| `end_turn`       | `world` (full serialized world)                                               | battle, my turn                     | stores world, offers turn to opponent                                                                      |
+| `confirm_turn`   | –                                                                             | battle, I am the offered player     | sent automatically on `turn_offer` (no user-facing dialog) → my turn starts (budgets reset by server rule) |
+| `rematch`        | –                                                                             | `gameover`                          | both players must send it → new round (sides swap, starter alternates, new map seed)                       |
+| `leave`          | –                                                                             | in a session                        | marks me disconnected, peer notified                                                                       |
 
 Violations are answered with `error {code, message, rid}` and **no state
 change** — with one deliberate exception: trailing `move`/`jet`/`jump`/
@@ -199,7 +199,8 @@ server itself never needs to know the map layout).
    first turn needs no confirmation.
 4. **Battle** — turns alternate. The active player simulates, streams
    `snapshot`/`fire`/`event`/`pickaxe`, and ends with `end_turn {world}`.
-   The next player gets `turn_offer {world}`, replies `confirm_turn`, and
+   The next player gets `turn_offer {world}`, replies `confirm_turn` (sent
+   automatically by the client — no confirm dialog), and
    both receive `turn_start`. Explosions carry the affected cells, victims
    (with updated lives) and ignited barrels; the server applies lives and
    broadcasts `game_over` when a life total reaches 0.

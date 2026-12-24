@@ -82,9 +82,11 @@ starts.
   Firing uses up your shot for the turn. If you have moves left afterwards you
   can keep walking and/or press `Enter` to end your turn; the turn also ends
   automatically once your moves are gone. A bar above your soldier shows the
-  remaining moves. When a turn ends, a handoff dialog requires the next player
-  to confirm with `Enter` or the on-screen `CONFIRM TURN` button before their
-  turn begins.
+  remaining moves. When a turn ends, the next turn begins: in a local hotseat
+  game a handoff dialog asks the next player to confirm with `Enter` or the
+  on-screen `CONFIRM TURN` button; online the turn changes automatically —
+  your controls are hidden while the opponent plays and return when your turn
+  starts.
 
 ## Running
 
@@ -190,13 +192,13 @@ and `PLAY AGAIN` buttons.
   left selects `1x1` / `2x2` / `3x3`, and the circular tool wheel on the right
   selects `PAINT` or `ERASE` mode. Tap `DONE` in the top-right corner to hand
   over.
-- **Combat:** a circular pad on the left controls movement: hold its left/right
-  wedges to walk and its up/down wedges to aim. Two round outer buttons,
-  `PWR -` / `PWR +`, control cannon power. The circular action wheel on the
-  right has five segments — `JUMP` (tap), `JETPACK` (hold), `ROCKET`, `CANNON`,
-  and `PICKAXE` (tap to select) — with a central `FIRE` button (hold to charge
-  and fire; it becomes `SWING` for the pickaxe). `END TURN` is in the top-right
-  corner.
+- **Combat:** a circular movement pad sits to the left of the screen's
+  horizontal center: hold its left/right wedges to walk and its up/down wedges
+  to aim. Two round outer buttons, `PWR -` / `PWR +`, control cannon power. The
+  circular action wheel to the right of the center has five segments — `JUMP`
+  (tap), `JETPACK` (hold), `ROCKET`, `CANNON`, and `PICKAXE` (tap to select) —
+  with a central `FIRE` button (hold to charge and fire; it becomes `SWING` for
+  the pickaxe). `END TURN` is in the top-right corner.
 - **Moving controls:** both build wheels and both combat controls have a
   `DRAG` handle along their top edge. Drag the handle to reposition that
   control anywhere on screen; the positions are remembered for later turns and
@@ -266,20 +268,20 @@ Source: GitHub Actions_.
 
 ### Combat (keyboard or touch wheel/pad, hotseat — active player uses the controls)
 
-| Input                                                           | Action                                                                                                                                                                            |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `A` / `D` (or arrows), or hold the left pad's left/right wedges | turn to face that way (free, even with no moves left), then walk while held (limited per turn, auto-climbs 1-cell steps)                                                          |
-| `Shift` or the action wheel's `JUMP` segment                    | **jump** (~6 cells high — hop out of your fort, over walls)                                                                                                                       |
-| `J` (hold) or hold the `JETPACK` segment                        | **jetpack** — fly upward for up to 4 seconds of fuel per turn (red vertical gauge while in use)                                                                                   |
-| `W` / `S` (or arrows), or hold the left pad's up/down wedges    | aim up / down (including below horizontal)                                                                                                                                        |
-| `Q` / `E`, or hold the outer `PWR +` / `PWR -` buttons          | increase / decrease power (cannonball)                                                                                                                                            |
-| `1` or the `ROCKET` segment                                     | select rocket                                                                                                                                                                     |
-| `2` or the `CANNON` segment                                     | select cannon                                                                                                                                                                     |
-| `3` or the `PICKAXE` segment                                    | select pickaxe (aim with W/S, tap the centre `SWING` button / press Space instantly — no countdown; 1 block / 10 moves per swing)                                                 |
-| `Space` (hold 0.7 s) or hold the centre `FIRE` button           | charge and fire the selected rocket/cannon (countdown and progress bar above the soldier); the pickaxe swings instantly                                                           |
-| `Enter` or the top-right `END TURN` button                      | end your turn (if you have not fired yet, asks for confirmation with a 1 s lockout before a second press confirms); then `Enter` or `CONFIRM TURN` starts the other player's turn |
-| `F11` (or Alt+Enter) or `FULLSCREEN` button                     | toggle fullscreen                                                                                                                                                                 |
-| `Esc` or `QUIT` button                                          | quit game; `Enter` / `PLAY AGAIN` on the end screen restarts                                                                                                                      |
+| Input                                                           | Action                                                                                                                                                                                                                |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `A` / `D` (or arrows), or hold the left pad's left/right wedges | turn to face that way (free, even with no moves left), then walk while held (limited per turn, auto-climbs 1-cell steps)                                                                                              |
+| `Shift` or the action wheel's `JUMP` segment                    | **jump** (~6 cells high — hop out of your fort, over walls)                                                                                                                                                           |
+| `J` (hold) or hold the `JETPACK` segment                        | **jetpack** — fly upward for up to 4 seconds of fuel per turn (red vertical gauge while in use)                                                                                                                       |
+| `W` / `S` (or arrows), or hold the left pad's up/down wedges    | aim up / down (including below horizontal)                                                                                                                                                                            |
+| `Q` / `E`, or hold the outer `PWR +` / `PWR -` buttons          | increase / decrease power (cannonball)                                                                                                                                                                                |
+| `1` or the `ROCKET` segment                                     | select rocket                                                                                                                                                                                                         |
+| `2` or the `CANNON` segment                                     | select cannon                                                                                                                                                                                                         |
+| `3` or the `PICKAXE` segment                                    | select pickaxe (aim with W/S, tap the centre `SWING` button / press Space instantly — no countdown; 1 block / 10 moves per swing)                                                                                     |
+| `Space` (hold 0.7 s) or hold the centre `FIRE` button           | charge and fire the selected rocket/cannon (countdown and progress bar above the soldier); the pickaxe swings instantly                                                                                               |
+| `Enter` or the top-right `END TURN` button                      | end your turn (if you have not fired yet, asks for confirmation with a 1 s lockout before a second press confirms); the next turn then starts automatically online, or via `Enter` / `CONFIRM TURN` in a hotseat game |
+| `F11` (or Alt+Enter) or `FULLSCREEN` button                     | toggle fullscreen                                                                                                                                                                                                     |
+| `Esc` or `QUIT` button                                          | quit game; `Enter` / `PLAY AGAIN` on the end screen restarts                                                                                                                                                          |
 
 ## Tuning
 

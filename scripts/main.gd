@@ -861,14 +861,12 @@ func build_touch_controls() -> void:
 	combat_controls.add_child(turn_indicator)
 
 	move_pad = BattleMovePadGd.new()
-	move_pad.position = _saved_pad_position if _saved_pad_position.x >= 0.0 else Vector2(6.0, 464.0)
 	move_pad.size = Vector2(292.0, 248.0)
 	move_pad.hold_changed.connect(_on_hold_changed)
 	move_pad.drag_finished.connect(_on_move_pad_moved)
 	combat_controls.add_child(move_pad)
 
 	action_wheel = BattleActionWheelGd.new()
-	action_wheel.position = _saved_wheel_position if _saved_wheel_position.x >= 0.0 else Vector2(screen_w() - 250.0, 464.0)
 	action_wheel.size = Vector2(244.0, 244.0)
 	action_wheel.weapon_chosen.connect(_select_weapon)
 	action_wheel.jump_requested.connect(_on_jump_pressed)
@@ -877,6 +875,13 @@ func build_touch_controls() -> void:
 	action_wheel.fire_up.connect(_on_fire_up)
 	action_wheel.drag_finished.connect(_on_action_wheel_moved)
 	combat_controls.add_child(action_wheel)
+
+	# The combat controls sit around the horizontal center of the screen:
+	# the move pad to its left, the action wheel to its right.
+	var pad_gap := 16.0
+	var controls_left: float = (screen_w() - (move_pad.size.x + pad_gap + action_wheel.size.x)) * 0.5
+	move_pad.position = _saved_pad_position if _saved_pad_position.x >= 0.0 else Vector2(controls_left, 464.0)
+	action_wheel.position = _saved_wheel_position if _saved_wheel_position.x >= 0.0 else Vector2(controls_left + move_pad.size.x + pad_gap, 464.0)
 
 	# End turn sits in the top-right corner during battle.
 	end_turn_btn = make_ui_button("END TURN", Vector2(164.0, 42.0), 18)
@@ -1286,11 +1291,9 @@ func leave_handoff() -> void:
 	var turn_player := _pending_turn_player
 	_pending_turn_player = 0
 	if online_mode:
-		# every online transition is driven by the server: after confirming
-		# our turn it broadcasts turn_start, which starts it locally
-		if turn_player > 0:
-			Online.confirm_turn()
-			_online_show_wait("GETTING READY…\n\nStarting your turn.")
+		# every online transition is driven by the server: round changes are
+		# accepted automatically (see _on_online_turn_offer) and turn_start
+		# starts the turn locally — nothing to hand over here
 		return
 	match pending:
 		State.BUILD:
@@ -1625,7 +1628,7 @@ func end_turn() -> void:
 		_online_flush_counters()
 		_online_flush_build_batches(1.0)
 		Online.end_turn(serialize_world())
-		_online_show_wait("TURN OVER\n\nWaiting for %s to confirm the turn…" % player_name(next_player))
+		_online_show_wait("TURN OVER\n\nWaiting for %s…" % player_name(next_player))
 		sfx.play("handoff", -5.0)
 		return
 	enter_handoff(
@@ -2208,11 +2211,11 @@ func _enter_online_round() -> void:
 				_online_apply_battle_start()
 				if Online.awaiting_confirm:
 					if Online.turn_player != Online.my_player:
-						enter_handoff(
-							"YOUR TURN\n\n%s — press ENTER or CONFIRM TURN when ready." % player_name(Online.my_player),
-							State.COMBAT, false, true)
+						# The turn is being handed to me — accept it without a dialog.
+						Online.confirm_turn()
+						_online_show_wait("YOUR TURN\n\nStarting your turn…")
 					else:
-						_online_show_wait("Waiting for %s to take their turn…" % player_name(Online.turn_player))
+						_online_show_wait("Waiting for %s to take their turn…" % player_name(Online.opponent_player()))
 				elif Online.turn_player == Online.my_player:
 					_online_resume_active_turn()
 				else:
@@ -2578,9 +2581,10 @@ func _on_online_turn_offer(p: int, world: Dictionary) -> void:
 		return
 	apply_world(world)
 	current_player = p
-	enter_handoff(
-		"YOUR TURN\n\n%s — press ENTER or CONFIRM TURN when ready." % player_name(p),
-		State.COMBAT, false, true)
+	# No confirm dialog on a round change: the turn is accepted right away
+	# and the controls return with the turn_start broadcast.
+	Online.confirm_turn()
+	_online_show_wait("YOUR TURN\n\nStarting your turn…")
 
 
 func _on_online_turn_start(p: int) -> void:
@@ -2775,11 +2779,11 @@ func _on_online_resumed(m: Dictionary) -> void:
 		"battle":
 			if Online.awaiting_confirm:
 				if Online.turn_player != Online.my_player:
-					enter_handoff(
-						"YOUR TURN\n\n%s — press ENTER or CONFIRM TURN when ready." % player_name(Online.my_player),
-						State.COMBAT, false, true)
+					# The turn is being handed to me — accept it without a dialog.
+					Online.confirm_turn()
+					_online_show_wait("YOUR TURN\n\nStarting your turn…")
 				else:
-					_online_show_wait("Waiting for %s to take their turn…" % player_name(Online.turn_player))
+					_online_show_wait("Waiting for %s to take their turn…" % player_name(Online.opponent_player()))
 			elif Online.turn_player == Online.my_player:
 				_online_resume_active_turn()
 			else:

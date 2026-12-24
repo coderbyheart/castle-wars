@@ -255,11 +255,10 @@ func _run() -> void:
 	# ---- the second turn: the non-starter confirms and forces the game over --
 	var i_started: bool = starter == Online.my_player
 	if i_started:
-		# I fired turn 1 — the opponent now takes their turn. awaiting_confirm
-		# can flash by in milliseconds (turn_end arrives, the opponent may
-		# confirm_turn almost instantly and turn_start clears it again), so the
-		# acknowledgement wait must watch the STABLE follow-up state: the turn
-		# actually passing to the opponent.
+		# I fired turn 1 — the opponent now takes their turn. The offer is
+		# confirmed automatically by their client, so awaiting_confirm can
+		# flash by in milliseconds; the acknowledgement wait must watch the
+		# STABLE follow-up state: the turn actually passing to the opponent.
 		if not await wait_until(func(): return ol.turn_player == Online.opponent_player() and not ol.awaiting_confirm, 20000):
 			fail("my end_turn was never acknowledged / opponent's turn never started")
 			_finish()
@@ -272,14 +271,11 @@ func _run() -> void:
 			return
 		check(true, "game over broadcast received (loser=%d)" % Online.game_loser)
 	else:
-		# I spectated turn 1 — the turn offer is mine: confirm it
-		if not await wait_until(func(): return ol.awaiting_confirm, 20000):
-			fail("never offered the turn")
-			_finish()
-			return
-		Online.confirm_turn()
+		# I spectated turn 1 — the turn offer is mine: the client accepts it
+		# automatically (confirm_turn on turn_offer) and the turn_start
+		# broadcast starts my turn
 		if not await wait_until(func(): return ol.my_battle_turn(), 20000):
-			fail("my second turn never started")
+			fail("never offered the turn / my second turn never started")
 			_finish()
 			return
 		check(true, "second turn is mine")

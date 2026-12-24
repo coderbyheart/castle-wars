@@ -7,5 +7,5 @@ test_driver.gd.uid
 server.json
 serverless/cdk-outputs.json
 serverless/package-lock.json.bak
-
 .husky/_/
+serverless/cdk.out/

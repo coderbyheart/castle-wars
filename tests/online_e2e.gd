@@ -255,13 +255,13 @@ func _run() -> void:
 	# ---- the second turn: the non-starter confirms and forces the game over --
 	var i_started: bool = starter == Online.my_player
 	if i_started:
-		# I fired turn 1 — the opponent now takes their turn
-		if not await wait_until(func(): return ol.awaiting_confirm, 20000):
-			fail("my end_turn was never acknowledged")
-			_finish()
-			return
+		# I fired turn 1 — the opponent now takes their turn. awaiting_confirm
+		# can flash by in milliseconds (turn_end arrives, the opponent may
+		# confirm_turn almost instantly and turn_start clears it again), so the
+		# acknowledgement wait must watch the STABLE follow-up state: the turn
+		# actually passing to the opponent.
 		if not await wait_until(func(): return ol.turn_player == Online.opponent_player() and not ol.awaiting_confirm, 20000):
-			fail("opponent's turn never started")
+			fail("my end_turn was never acknowledged / opponent's turn never started")
 			_finish()
 			return
 		check(true, "opponent takes the second turn")

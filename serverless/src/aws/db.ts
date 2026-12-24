@@ -21,19 +21,19 @@ import {
 } from "@aws-sdk/lib-dynamodb"
 import type { Session } from "../engine/types.ts"
 
-export interface ConnectionBinding {
+export type ConnectionBinding = {
   sessionId: string
   player: 1 | 2
 }
 
-interface SessionItem {
+type SessionItem = {
   sessionId: string
   doc: Session
   rev: number
   expireAt: number
 }
 
-interface ConnectionItem {
+type ConnectionItem = {
   connectionId: string
   sessionId: string
   player: 1 | 2

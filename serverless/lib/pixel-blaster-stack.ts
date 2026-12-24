@@ -1,5 +1,5 @@
 import * as cdk from "aws-cdk-lib"
-import { Construct } from "constructs"
+import type { Construct } from "constructs"
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2"
 import { WebSocketLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations"
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb"

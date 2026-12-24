@@ -4,8 +4,17 @@
  * Plays a complete match between two scripted clients.
  */
 import WebSocket from "ws"
+import type { RawData } from "ws"
 
 const URL = process.env.SMOK_URL ?? "ws://localhost:8080"
+
+/** Decode a ws frame (Buffer | ArrayBuffer | Buffer[]) to text safely. */
+const messageText = (d: RawData): string =>
+  Array.isArray(d)
+    ? Buffer.concat(d).toString()
+    : Buffer.isBuffer(d)
+      ? d.toString()
+      : Buffer.from(d).toString()
 const log = (...a: unknown[]) => console.log("   ", ...a)
 /** generous per-message wait: right after a deploy the first Lambda
  *  invocations are cold starts and can take seconds */
@@ -32,7 +41,7 @@ class TestClient {
 
   private makeSocket(): void {
     this.sock = new WebSocket(URL)
-    if (process.env.SMOK_DEBUG) {
+    if (process.env.SMOK_DEBUG !== undefined) {
       this.sock.on("open", () => console.log(`   [${this.name}] socket OPEN`))
       this.sock.on("error", (e) => console.log(`   [${this.name}] socket ERROR ${e.message}`))
       this.sock.on("close", (c, r) =>
@@ -43,8 +52,9 @@ class TestClient {
       )
     }
     this.sock.on("message", (d) => {
-      const m = JSON.parse(d.toString())
-      if (process.env.SMOK_DEBUG) console.log(`   [${this.name}] <<`, JSON.stringify(m))
+      const m = JSON.parse(messageText(d)) as Record<string, unknown>
+      if (process.env.SMOK_DEBUG !== undefined)
+        console.log(`   [${this.name}] <<`, JSON.stringify(m))
       const hit = this.pending.find((p) => p.matches(m))
       if (hit) {
         this.pending.splice(this.pending.indexOf(hit), 1)
@@ -110,7 +120,7 @@ class TestClient {
 
   /** wait for a message of the given type (optionally matching a predicate —
    *  crucial for types the server emits more than once per round) */
-  wait<T extends Record<string, unknown>>(
+  async wait<T extends Record<string, unknown>>(
     type: string,
     ms = WAIT_MS,
     pred?: (m: Record<string, unknown>) => boolean,
@@ -138,7 +148,7 @@ class TestClient {
   }
 }
 
-async function main() {
+const main = async () => {
   console.log("==> connecting two clients")
   const ann = new TestClient("Ann")
   const bob = new TestClient("Bob")
@@ -170,7 +180,7 @@ async function main() {
   ])
   const starter = rs[0].starter as number
   const sides = rs[0].sides as Record<string, number>
-  log(`round ${rs[0].round}, starter=${starter}, sides=${JSON.stringify(sides)}`)
+  log(`round ${String(rs[0].round)}, starter=${starter}, sides=${JSON.stringify(sides)}`)
 
   const halfX = (p: number, i: number) => (sides[String(p)] === 0 ? i : 159 - i)
   const second = starter === 1 ? 2 : 1
@@ -200,7 +210,9 @@ async function main() {
       "build_state",
     ),
   ])
-  log(`budgets after simultaneous paint: starter=${paints[0].budget}, second=${paints[1].budget}`)
+  log(
+    `budgets after simultaneous paint: starter=${String(paints[0].budget)}, second=${String(paints[1].budget)}`,
+  )
   // the starter hands their fort in — announced to both, no turn handover
   builders[starter].send({ type: "build_done", figPos: [100, 640] })
   await Promise.all([
@@ -209,12 +221,11 @@ async function main() {
   ])
   // painting after build_done is rejected…
   builders[starter].send({ type: "paint", cells: [[halfX(starter, 8), 10]] })
-  const perr = await builders[starter].wait<Record<string, unknown>>(
+  await builders[starter].wait<Record<string, unknown>>(
     "error",
     WAIT_MS,
     (m) => m.code === "already_done",
   )
-  if (!perr) throw new Error("paint after build_done was not rejected")
   log("paint after build_done correctly rejected")
   // …while the other player keeps painting freely
   await builders[second].call<Record<string, unknown>>(
@@ -226,7 +237,8 @@ async function main() {
     ann.wait<Record<string, unknown>>("battle_start"),
     bob.wait<Record<string, unknown>>("battle_start"),
   ])
-  if (!bs[0].forts) throw new Error("battle_start missing forts")
+  if (bs[0].forts === undefined || bs[0].forts === null)
+    throw new Error("battle_start missing forts")
   await Promise.all([ann.wait("turn_start"), bob.wait("turn_start")])
 
   console.log("==> battle: starter walks, fires, explodes the opponent to 2 lives")
@@ -248,7 +260,7 @@ async function main() {
   act.send({ type: "end_turn", world: { cp: second } })
   await Promise.all([ann.wait("turn_end"), bob.wait("turn_end")])
   const offer = await builders[second].wait<Record<string, unknown>>("turn_offer")
-  if (!offer.world) throw new Error("turn_offer missing world")
+  if (offer.world === undefined || offer.world === null) throw new Error("turn_offer missing world")
   builders[second].send({ type: "confirm_turn" })
   await Promise.all([ann.wait("turn_start"), bob.wait("turn_start")])
 
@@ -276,10 +288,10 @@ async function main() {
   ])
   const sides2 = rs2[0].sides as Record<string, number>
   log(
-    `sides round1=${JSON.stringify(sides)} round2=${JSON.stringify(sides2)} round2.round=${rs2[0].round}`,
+    `sides round1=${JSON.stringify(sides)} round2=${JSON.stringify(sides2)} round2.round=${String(rs2[0].round)}`,
   )
   if (sides2["1"] !== sides["2"]) throw new Error("sides did not swap on rematch")
-  log(`round ${rs2[0].round} started, sides swapped to ${JSON.stringify(sides2)}`)
+  log(`round ${String(rs2[0].round)} started, sides swapped to ${JSON.stringify(sides2)}`)
 
   console.log("==> reconnection")
   ann.sock.close()

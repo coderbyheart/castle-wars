@@ -29,19 +29,19 @@ export type PlayerNum = 1 | 2
 export type Side = 0 | 1
 export type Phase = "lobby" | "build" | "battle" | "gameover"
 
-export interface PlayerPublic {
+export type PlayerPublic = {
   name: string
   hair: number // index into HAIR_OPTIONS (0..4)
   shirt: number // index into SHIRT_OPTIONS (0..5)
 }
 
-export interface Player extends PlayerPublic {
+export type Player = PlayerPublic & {
   token: string // secret rejoin token
   conn: string | null // API Gateway connection id of the live socket
   connected: boolean
 }
 
-export interface BuildState {
+export type BuildState = {
   /** fort cells painted per player, as [x, y] pairs */
   cells: Record<PlayerNum, [number, number][]>
   budget: Record<PlayerNum, number>
@@ -53,7 +53,7 @@ export interface BuildState {
   done: Record<PlayerNum, boolean>
 }
 
-export interface BattleState {
+export type BattleState = {
   turn: PlayerNum
   /** true between end_turn and the next player's confirm_turn */
   awaitingConfirm: boolean
@@ -76,7 +76,7 @@ export interface BattleState {
   relaySq: Record<PlayerNum, number>
 }
 
-export interface Session {
+export type Session = {
   v: number
   sessionId: string
   players: Record<PlayerNum, Player | null>
@@ -141,12 +141,12 @@ export type ClientMessage =
 // ---- server → client messages ----------------------------------------------
 export type Target = "sender" | "peer" | "both"
 
-export interface Effect {
+export type Effect = {
   to: Target
   msg: Record<string, unknown>
 }
 
-export interface ErrorCodes {
+export type ErrorCodes = {
   code: string
   message: string
 }
@@ -170,7 +170,7 @@ export const errorCodes = {
   rate_limited: "too many of these",
 } as const satisfies Record<string, string>
 
-export interface EngineInput {
+export type EngineInput = {
   /** the sending player, or null if the socket has no session binding yet */
   from: PlayerNum | null
   /** the sending connection id (must match the session binding) */
@@ -181,7 +181,7 @@ export interface EngineInput {
   now: number
 }
 
-export interface EngineResult {
+export type EngineResult = {
   /** new session state to persist (same object identity when rejected) */
   session?: Session
   /** messages to deliver */

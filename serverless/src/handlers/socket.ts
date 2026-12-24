@@ -29,7 +29,7 @@ const connections = new ConnectionStore(process.env.CONNECTIONS_TABLE ?? "", dyn
 const MAX_BODY_BYTES = 100_000
 const RETRIES = 4
 
-interface WsEvent {
+type WsEvent = {
   requestContext: {
     routeKey: string
     connectionId: string
@@ -46,7 +46,7 @@ const ok = { statusCode: 200 }
 // ---------------------------------------------------------------------------
 
 const postClients = new Map<string, ApiGatewayManagementApiClient>()
-function postClient(endpoint: string): ApiGatewayManagementApiClient {
+const postClient = (endpoint: string): ApiGatewayManagementApiClient => {
   let c = postClients.get(endpoint)
   if (!c) {
     c = new ApiGatewayManagementApiClient({ endpoint })
@@ -56,11 +56,11 @@ function postClient(endpoint: string): ApiGatewayManagementApiClient {
 }
 
 /** Returns false when the connection is gone (410). */
-async function post(
+const post = async (
   endpoint: string,
   connectionId: string,
   msg: Record<string, unknown>,
-): Promise<boolean> {
+): Promise<boolean> => {
   try {
     await postClient(endpoint).send(
       new PostToConnectionCommand({ ConnectionId: connectionId, Data: JSON.stringify(msg) }),
@@ -77,13 +77,13 @@ async function post(
   }
 }
 
-function connectionOf(session: Session, p: PlayerNum | null): string | null {
+const connectionOf = (session: Session, p: PlayerNum | null): string | null => {
   if (p === null) return null
   const pl = session.players[p]
-  return pl?.connected ? pl.conn : null
+  return pl?.connected === true ? pl.conn : null
 }
 
-function recipients(session: Session, effect: Effect, from: PlayerNum | null): string[] {
+const recipients = (session: Session, effect: Effect, from: PlayerNum | null): string[] => {
   switch (effect.to) {
     case "sender":
       return [connectionOf(session, from)].filter((c): c is string => c !== null)
@@ -101,12 +101,12 @@ function recipients(session: Session, effect: Effect, from: PlayerNum | null): s
 }
 
 /** Deliver effects; returns the connections that turned out to be gone. */
-async function postEffects(
+const postEffects = async (
   endpoint: string,
   session: Session,
   from: PlayerNum | null,
   effects: Effect[],
-): Promise<string[]> {
+): Promise<string[]> => {
   const gone: string[] = []
   for (const e of effects) {
     for (const connId of recipients(session, e, from)) {
@@ -120,7 +120,7 @@ async function postEffects(
  * A socket that API Gateway reports gone while we still deliver to it: mark
  * that player disconnected (peer gets player_left) and drop the binding.
  */
-async function reapPlayer(endpoint: string, sessionId: string, connId: string): Promise<void> {
+const reapPlayer = async (endpoint: string, sessionId: string, connId: string): Promise<void> => {
   await connections.delete(connId)
   for (let attempt = 0; attempt < RETRIES; attempt++) {
     const current = await sessions.get(sessionId)
@@ -142,7 +142,11 @@ async function reapPlayer(endpoint: string, sessionId: string, connId: string): 
 
 const rng = () => Math.random()
 
-function engineInput(from: PlayerNum | null, msg: EngineInput["msg"], connId: string): EngineInput {
+const engineInput = (
+  from: PlayerNum | null,
+  msg: EngineInput["msg"],
+  connId: string,
+): EngineInput => {
   return { from, msg, connId, rng, now: Date.now() }
 }
 
@@ -150,19 +154,19 @@ function engineInput(from: PlayerNum | null, msg: EngineInput["msg"], connId: st
 // load → apply → save with optimistic locking and retry
 // ---------------------------------------------------------------------------
 
-interface ApplyResult extends EngineResult {
+type ApplyResult = EngineResult & {
   /** write the sending connection into the Connections table as this player */
   bind?: { sessionId: string; player: PlayerNum }
 }
 
-async function withSessionRetry(
+const withSessionRetry = async (
   endpoint: string,
   connId: string,
   sessionId: string,
   from: PlayerNum | null,
   apply: (current: { session: Session; rev: number }) => ApplyResult,
   rid?: number,
-): Promise<void> {
+): Promise<void> => {
   for (let attempt = 0; attempt < RETRIES; attempt++) {
     const current = await sessions.get(sessionId)
     if (!current) return
@@ -175,7 +179,7 @@ async function withSessionRetry(
       await post(endpoint, connId, { type: "error", ...result.error, rid })
       return
     }
-    if (result.noSave) {
+    if (result.noSave === true) {
       // high-frequency relay-only message (snapshot): nothing is persisted,
       // so there is no lock to contend on — post the effects and be done.
       // Persisting these starved rare stateful messages of the retry budget.

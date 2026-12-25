@@ -23,7 +23,7 @@
     "@types/ws": "^8.18.2",
     "aws-cdk": "^2.220.0",
     "esbuild": "^0.28.2",
-    "typescript": "^5.9.3",
+    "typescript": "^7.1.2",
     "ws": "^8.23.4"
   },
   "engines": {
